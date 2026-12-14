@@ -28,7 +28,7 @@ For an alternate trusted endpoint, set `LASTCLAIM_LM_URL` to the base URL on the
 
 The browser stores an HttpOnly session cookie. Return with the **same browser profile, host address and port**. Keep site cookies enabled and avoid private browsing. Clearing site data or switching from a LAN address to a Tailscale address can disconnect a player from their hero. Try the previous address and profile first.
 
-The host saves successful actions in **data/lastclaim.sqlite3** next to the launcher. The folder contains the whole party's characters, personal journals, invitations and session records. Keep it private. Use `LASTCLAIM_DATA` before launch if you want a different save folder. Keep saves outside the web folder and keep using the same folder across updates.
+The host saves successful actions in **data/lastclaim.sqlite3** next to the launcher. The folder contains the whole party’s characters, personal journals, invitations, session records and saved artwork. The [artwork guide](ARTWORK.md) explains player visibility, host moderation and image limits. Keep it private. Use `LASTCLAIM_DATA` before launch if you want a different save folder. Keep saves outside the web folder and keep using the same folder across updates.
 
 ## Reconnect a lost browser profile
 
@@ -45,6 +45,6 @@ The host can transfer one existing hero without resetting the world. Anyone with
 - On the first launch each day with existing progress, the server copies the database to **data/backups/YYYY-MM-DD.sqlite3**. It retains seven launch-day copies. A day when you never launch the game produces no new copy.
 - For a manual backup, stop the server and copy the complete data folder to a safe location. Back up before installing an update or moving to a new PC.
 - To restore, stop the game and preserve the entire current folder elsewhere. Create a clean data folder and copy the chosen snapshot into it under the name **lastclaim.sqlite3**. Restart using the normal launcher and the same browser profile.
-- Restoring a snapshot rolls everyone and all worlds back together, including the invitation and browser assignments from that day.
+- Restoring a snapshot rolls everyone and all worlds back together, including the invitation, browser assignments and artwork from that day. Earlier backups may still contain images that players deleted later.
 
 If an action appears to stall, refresh the page before trying it again. A response can be interrupted after a move is already saved.

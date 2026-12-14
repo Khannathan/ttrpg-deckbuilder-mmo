@@ -489,6 +489,7 @@ def new_fight(
         "allies": [],
         "enemies": [],
         "log": [],
+        "plays": [],
         "repeat": "",
         "silence": False,
         "listen": False,
@@ -975,6 +976,23 @@ def _play(f, p, index, target_id):
     p["exhausted" if cid in ("hush", "flash", "rite", "chord") else "discard"].append(
         cid
     )
+    # Record the card spent, once, even for Reprise or a Fork repeat. The
+    # last entry carries the counter through saves and history truncation.
+    plays = f.setdefault("plays", [])
+    plays.append(
+        {
+            "seq": plays[-1]["seq"] + 1 if plays else 1,
+            "heroId": p["id"],
+            "cardId": cid,
+            "name": info["name"],
+            "who": p["name"],
+            "target": target["name"],
+            "round": f["round"],
+            "cost": info["cost"],
+            "text": info["text"],
+        }
+    )
+    del plays[:-8]
     _resolve(f)
 
 
@@ -1223,6 +1241,7 @@ def view(fight: State, hero_id: str) -> State:
         allies=[_public(f, a) for a in f["allies"]],
         enemies=[_public(f, e) for e in _alive(f["enemies"])],
         hand=_hand(f, p),
+        plays=[play.copy() for play in f.get("plays", ())],
         orders=orders,
         repeat=CARDS[f["repeat"]]["name"] if f["repeat"] else "",
         listen=bool(f["listen"] and _enemy(f, "overseer")),

@@ -49,6 +49,47 @@
   white-space: normal;
   line-height: 1.2;
 }
+.eg-customize {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: var(--gold);
+  font: 600 13px/1.25 var(--sans);
+  margin-left: auto;
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 5px;
+  border: 1px solid var(--eg-line);
+}
+.eg-customize:hover,
+.eg-customize:focus-visible {
+  color: #ffefc6;
+  border-color: var(--gold);
+  background-color: #dfb77514;
+}
+.eg-details .eg-customize {
+  width: 100%;
+  padding-inline: 5px;
+  margin-top: 12px;
+}
+.eg-pattern-name {
+  display: block;
+  color: var(--muted);
+  font: 400 12px/1.3 var(--sans);
+  letter-spacing: normal;
+}
+.eg-face .eg-pattern-name {
+  margin-top: 5px;
+  color: var(--gold);
+  font-size: 13px;
+}
+.eg-row bdi {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .eg-heading,
 .eg-pair,
 .eg-links,
@@ -331,6 +372,7 @@
 .eg-relic-title {
   align-items: center;
   gap: 13px;
+  width: 100%;
 }
 .eg-relic-title .kicker {
   margin-bottom: 4px;
@@ -351,6 +393,19 @@
     0 0 0 2px #142323,
     0 0 0 3px #d7b67533,
     inset 0 0 17px #dfb77521;
+}
+.eg-relic-art {
+  width: 26px;
+  height: 26px;
+  object-fit: cover;
+  border-radius: 50%;
+  vertical-align: middle;
+  margin-right: 5px;
+}
+.eg-relic-title .eg-relic-art {
+  width: 100%;
+  height: 100%;
+  margin: 0;
 }
 .eg-relic p,
 .eg-block p {
@@ -383,9 +438,22 @@
 .eg-block .btn {
   margin-top: 7px;
 }
+.eg-recipe {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.eg-recipe img {
+  width: 54px;
+  flex: none;
+  aspect-ratio: 3/2;
+  object-fit: cover;
+  border-radius: 4px;
+}
 .eg-pip-head img {
   width: 56px;
   height: 56px;
+  flex: none;
   object-fit: cover;
   object-position: 50% 35%;
   border-radius: 50%;
@@ -518,7 +586,12 @@
     align-items: center;
   }
   .eg-upgrade {
-    margin: 0;
+    margin-top: 14px;
+  }
+  .eg-details .eg-customize {
+    margin-top: 0;
+    font-size: 12px;
+    min-height: 40px;
   }
   .eg-face h3 {
     font-size: 19px;
@@ -625,6 +698,11 @@
 .eg-relic {
   padding: 18px;
   gap: 14px;
+}
+.eg-face .eg-art.eg-painted {
+  height: auto;
+  aspect-ratio: 3 / 2;
+  background-position: center;
 }
 @media (max-width: 700px) {
   .eg-probability {

@@ -1,6 +1,7 @@
 // The server sends every price, scaled card description and upgrade preview.
 import { esc, icon } from './common.js';
 import { artFor } from './battle.js';
+import { heroAlias, heroArt } from './art.js';
 
 let selection = {};
 let recipe;
@@ -13,6 +14,33 @@ const count = (ids) => {
   for (const id of ids) entries.set(id, (entries.get(id) || 0) + 1);
   return entries;
 };
+
+const cardSlot = (card) => 'card.' + card.id;
+const defaultCardArt = (card) => 'art/' + artFor(card) + '.webp';
+const cardArt = (h, card) => heroArt(h.id, cardSlot(card), defaultCardArt(card));
+
+// Keep the rules name readable even when two patterns share a nickname.
+function cardLabel(h, card, rank = false) {
+  const alias = heroAlias(h.id, cardSlot(card));
+  const name = esc(card.name) + (rank && card.rank ? ' +' + card.rank : '');
+  return alias ? `<bdi>${esc(alias)}</bdi><small class="eg-pattern-name">${name}</small>` : name;
+}
+
+function cardText(h, card) {
+  const alias = heroAlias(h.id, cardSlot(card));
+  return alias ? `${card.name} (${alias})` : card.name;
+}
+
+function customize(slot, name, label = '') {
+  const hint = esc(label ? label + ' — ' + name : 'Customize ' + name);
+  return `<button type="button" class="eg-customize" data-studio="${esc(slot)}" aria-label="${hint}" title="${hint}">
+    ${glyph('image', 17)}${esc(label)}</button>`;
+}
+
+function relicImage(h, id, fallback = '') {
+  const url = heroArt(h.id, 'relic.' + id);
+  return url ? `<img class="eg-relic-art" src="${esc(url)}" alt="">` : fallback;
+}
 
 function heading({ me: h, economy: e }, tab) {
   const titles = { deck: 'Your deck', forge: 'The forge', rewards: 'Card rewards' };
@@ -30,13 +58,14 @@ function heading({ me: h, economy: e }, tab) {
   </div>`;
 }
 
-function showCard(c) {
+function showCard(h, c) {
+  const custom = heroArt(h.id, cardSlot(c));
   return `<div class="eg-face">
-    <div class="eg-art" style="background-image:url('art/${artFor(c)}.webp')">
+    <div class="eg-art${custom ? ' eg-painted' : ''}" style="background-image:url('${esc(custom || defaultCardArt(c))}')">
       <b class="eg-cost" title="Action cost">${c.cost}</b>
       <span>${glyph(c.icon || 'spark')} ${esc(c.type)}</span>
     </div>
-    <h3>${esc(c.name)}${c.rank ? ' +' + c.rank : ''}</h3><p>${esc(c.text)}</p>
+    <h3>${cardLabel(h, c, true)}</h3><p>${esc(c.text)}</p>
   </div>`;
 }
 
@@ -55,11 +84,11 @@ function drawPreview(h, e, id, swapping) {
   const projected = openingChance(h.deck.length, owned + (selection.focus === 'active' ? -1 : 1), hand);
   return `<div class="eg-probability">
     <div class="kicker">Opening hand · ${hand} cards</div>
-    <div class="eg-pair"><span>${esc(e.cards[id].name)}</span>
+    <div class="eg-pair"><span>${cardLabel(h, e.cards[id])}</span>
       <strong>${current}%${swapping ? ' ' + glyph('arrow') + ' ' + projected + '%' : ''}</strong>
     </div>
     <p class="eg-note">Chance of drawing at least one copy${swapping ? ', before and after the swap' : ''}.</p>
-    ${relic ? `<div class="eg-bonus">${glyph(relic.icon)} ${esc(relic.name)}<p class="eg-note">${esc(relic.text)}</p></div>` : ''}
+    ${relic ? `<div class="eg-bonus">${relicImage(h, h.relic, glyph(relic.icon))} ${esc(relic.name)}<p class="eg-note">${esc(relic.text)}</p></div>` : ''}
   </div>`;
 }
 
@@ -75,8 +104,8 @@ function listCards(h, e, entries, section) {
           const c = e.cards[id];
           return `<button type="button" data-eg-select="${section}" data-id="${esc(id)}" class="eg-row"
                     title="${esc(c.text)}" aria-pressed="${selection[section] === id}">
-        <span class="eg-thumb" style="background-image:url('art/${artFor(c)}.webp')"></span>
-        <b>${esc(c.name)}${c.rank ? ' +' + c.rank : ''}</b>
+        <span class="eg-thumb" style="background-image:url('${esc(cardArt(h, c))}')"></span>
+        <b>${cardLabel(h, c, true)}</b>
         <span class="eg-copies">×${n}</span><span class="eg-pip" title="Actions">${c.cost}</span>
       </button>`;
         })
@@ -111,7 +140,9 @@ function editor({ me: h, economy: e }) {
   return `<div class="eg-columns">
     ${listCards(h, e, [...active], 'active')}
     <div class="eg-inspector">
-      ${showCard(current)}
+      ${showCard(h, current)}
+      <div class="eg-details">
+      ${customize(cardSlot(current), current.name, 'Customize card')}
       ${
         upgrade
           ? `<div class="eg-upgrade">
@@ -126,12 +157,13 @@ function editor({ me: h, economy: e }) {
       </div>`
           : '<p class="eg-cap">Fully tempered</p>'
       }
+      </div>
     </div>
     <div class="eg-choices">
       ${listCards(h, e, reserve, 'reserve')}
       <div class="eg-exchange">${
         selected
-          ? `<div class="eg-route"><span>${esc(e.cards[selection.active].name)}</span> ${glyph('arrow')} <b>${esc(e.cards[selection.reserve].name)}</b></div>${swap}`
+          ? `<div class="eg-route"><span>${cardLabel(h, e.cards[selection.active])}</span> ${glyph('arrow')} <b>${cardLabel(h, e.cards[selection.reserve])}</b></div>${swap}`
           : `<div class="eg-note">${glyph('cards')} Choose an active card and a different reserve card to exchange them. The number at right is its action cost.</div>`
       }
       </div>
@@ -147,10 +179,10 @@ function loadouts({ me: h, economy: e }) {
       const label = saved ? (saved.relic ? e.relics[saved.relic].name : 'No relic') : 'Empty slot';
       const same = saved && saved.relic === h.relic && saved.deck.join() === h.deck.join();
       const detail = saved
-        ? [...count(saved.deck)].map(([cid, qty]) => qty + '× ' + e.cards[cid].name).join(' · ')
+        ? [...count(saved.deck)].map(([cid, qty]) => qty + '× ' + cardText(h, e.cards[cid])).join(' · ')
         : '';
       return `<div title="${esc(detail)}"><span class="eg-slot">${slot}</span>
-      <span class="eg-note">${esc(label)}</span>
+      <span class="eg-note">${saved?.relic ? relicImage(h, saved.relic) : ''}${esc(label)}</span>
       ${saved ? button('load', same ? 'Active' : 'Load', { slot }, !same) : ''}
       ${button('save', saved ? 'Replace' : 'Save build', { slot }, !same, 'quiet')}
     </div>`;
@@ -169,10 +201,14 @@ function cardPress(h, e) {
     <select id="eg-pattern">${pool
       .map(
         (c) => `<option value="${esc(c.id)}" ${c.id === chosen.id ? 'selected' : ''}>
-      ${esc(c.name)}${c.craft.copies ? ' · ' + c.craft.copies + ' owned' : ' · New'}</option>`,
+      ${esc(cardText(h, c))}${c.craft.copies ? ' · ' + c.craft.copies + ' owned' : ' · New'}</option>`,
       )
       .join('')}</select>
-    <p>${chosen.cost} AP · ${esc(chosen.text)}</p>
+    <div class="eg-recipe">
+      <img src="${esc(cardArt(h, chosen))}" alt="">
+      <p>${chosen.cost} AP · ${esc(chosen.text)}</p>
+      ${customize(cardSlot(chosen), chosen.name)}
+    </div>
     ${button(
       'craft',
       'Craft a copy · ' + glyph('coin') + gold + ' ' + glyph('gem') + ore,
@@ -193,8 +229,9 @@ function forge({ me: h, economy: e, lore, outcome }) {
         const owned = h.relics.includes(id),
           worn = h.relic === id;
         return `<article class="eg-relic ${worn ? 'eg-worn' : ''}">
-        <div class="eg-relic-title"><span>${glyph(r.icon, 22)}</span>
+        <div class="eg-relic-title"><span>${relicImage(h, id, glyph(r.icon, 22))}</span>
           <div><div class="kicker">${worn ? 'Equipped' : esc(lore[r.site])}</div><h4>${esc(r.name)}</h4></div>
+          ${customize('relic.' + id, r.name)}
         </div>
         <p>${esc(r.text)}</p>
         ${
@@ -228,9 +265,9 @@ function forge({ me: h, economy: e, lore, outcome }) {
       </article>
       <article class="eg-block" data-press>${cardPress(h, e)}</article>
       <article><div class="eg-block">
-        <div class="eg-pip-head"><img alt="" src="art/3.webp">
+        <div class="eg-pip-head"><img alt="" src="${esc(heroArt(h.id, 'pip', 'art/3.webp'))}">
           <div><div class="kicker">${h.companion ? 'In party' : h.hired ? 'In camp' : 'Companion'}</div>
-          <h3>Pip, the miner</h3></div></div>
+          <h3>Pip, the miner</h3></div>${customize('pip', 'Pip')}</div>
         <p>Pip strikes for 4 damage every second round. Pay once, then bring Pip along or leave him at camp for free.</p>
         ${button(
           'companion',
@@ -265,7 +302,7 @@ function rewards({ me: h, economy: e, lore }) {
           const card = e.cards[id],
             copies = h.collection.filter((c) => c === id).length;
           return `<article>
-          ${showCard(card)}
+          ${showCard(h, card)}
           <div class="eg-pair"><span class="kicker">${card.role === 'any' ? 'Universal' : esc(card.role)}</span>
           <span class="eg-note">${copies ? copies + ' owned' : 'New pattern'}</span></div>
           ${button('choose', copies >= e.copy_limit ? 'All copies owned' : 'Take ' + esc(card.name), { offer: offer.id, card: id }, copies < e.copy_limit, 'primary')}
@@ -291,6 +328,13 @@ export function bindGear(state, send, tab) {
   const root = document.querySelector('.eg-gear');
   if (!root) return;
   clearInterval(gatherTimer);
+  // Studio saves rebuild the page. Keep the edited pattern in sight without
+  // scrolling the whole page back to the top of the deck.
+  for (const row of root.querySelectorAll('.eg-row[aria-pressed="true"]')) {
+    const list = row.parentElement;
+    const overflow = row.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
+    if (overflow > 0) list.scrollTop += overflow;
+  }
   root.onchange = (event) => {
     if (event.target.id !== 'eg-pattern') return;
     recipe = event.target.value;

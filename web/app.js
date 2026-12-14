@@ -1,6 +1,8 @@
 import { esc as e, icon as i } from './common.js';
 import { gear, bindGear } from './gear.js';
-import { battle, bindBattle } from './battle.js';
+import { heroFace, setArtState, showOthers, setShowOthers } from './art.js';
+import { openStudio, profileSheet, applyBackdrop } from './studio.js';
+import { battle, bindBattle, playedCards } from './battle.js';
 import { atlas, bindAtlas } from './map.js';
 const $ = (s) => document.querySelector(s);
 const game = $('#game'),
@@ -163,7 +165,23 @@ async function send(action, next) {
 function update(r) {
   if (state?.me?.id !== r.me?.id) draft = {};
   state = r;
+  setArtState(r);
   deadline = Date.now() + 1000 * (r.seconds || 0);
+}
+// A studio dialog can make several writes in one visit. Apply each successful
+// server view to the page behind it without replacing the open editor.
+async function saveArtwork(action) {
+  if (waiting) throw Error('A previous save is still finishing. Try again.');
+  waiting = true;
+  revision++;
+  try {
+    const r = await request('art', { ...action, heroId: state.me.id });
+    update(r);
+    render();
+    return r;
+  } finally {
+    waiting = false;
+  }
 }
 function navigate(name) {
   if (!titles[name]) return;
@@ -186,6 +204,8 @@ function settings() {
  <h3>Build a deck</h3><p>Claim rewards with the star. Swap a reserve card into your twelve-card deck, improve a pattern or pick a relic in the Forge. Eight marks can buy any relic. Mining at the quarry and mine gives ore for crafting.</p>
  <h3>Play together</h3><p>Join a friend’s world with their code. Meet in one place and open Party to group up. Each hero gets their own hand and rewards. Your whole party votes before a shared fight or final decision.</p></details>
  <div class="setting"><span>Game sounds</span>${audioBtn()}</div>
+ <label class="setting art-toggle"><span>Show other players’ artwork and card names</span><input type="checkbox" data-visibility ${showOthers() ? 'checked' : ''}></label>
+ ${state.me && !state.battle && !lobby ? `<div class="line"><button class="btn" data-studio="portrait">${i('image')} My artwork</button>${state.host ? '<button class="btn" data-studio="moderate">Host controls</button>' : ''}</div>` : ''}
  ${
    state.host
      ? `<form id="models"><h3>Local Dungeon Master</h3><p>Start LM Studio’s local server on the host. Use a chat model for world creation and freeform play. The rules and rewards are fixed by the game.</p>
@@ -256,7 +276,7 @@ function header() {
 }
 function profile() {
   const { me: h, lore: l } = state;
-  return `<section class="profile"><img src="art/${roles[h.role][2]}.webp" alt=""><div><b>${e(h.name)}</b><span>Level ${h.level} ${roles[h.role][0]}</span></div>
+  return `<section class="profile"><button class="hero-image" data-studio="portrait" aria-label="Customize character and card artwork" title="Customize artwork"><img src="${heroFace(h.id, 'art/' + roles[h.role][2] + '.webp')}" alt=""><span>${i('image', 14)}</span></button><div><b>${e(h.name)}</b><span>Level ${h.level} ${roles[h.role][0]}</span></div>
  <div class="xp" title="Experience"><span>${h.level === 30 ? 'Master' : h.xp + ' / 100 XP'}</span><div><b style="width:${h.level === 30 ? 100 : h.xp}%"></b></div></div>
  <span class="where">${i('map')} ${e(l[h.location])}</span>
  <span title="Gold">${i('coin')} ${h.gold} gold</span><span title="Ore">${i('gem')} ${h.ore} ore</span><span title="Maker’s marks">${i('star')} ${h.marks} ${h.marks === 1 ? 'mark' : 'marks'}</span></section>`;
@@ -395,7 +415,7 @@ function party() {
      : ''
  }
  ${invited ? `<div class="banner">${e(invited.name)} invited you. ${button({ op: 'accept' }, 'Join party', 'primary')}${button({ op: 'decline' }, 'Decline')}</div>` : ''}
- <h3>Your party</h3>
+ <div class="line"><h3>Your party</h3><button type="button" class="btn quiet" data-studio="portrait">${i('image', 16)} Customize art</button></div>
  ${(p.length ? p : [h]).map((m, n) => person(m, n ? 'Member' : 'Leader')).join('')}
  ${p.length ? button({ op: 'leave' }, 'Leave party', 'quiet') : ''}
  <h3>Other heroes</h3><p>Meet on the same tile to invite someone. After grouping, the leader travels for everyone.</p>
@@ -404,7 +424,7 @@ function party() {
  ${p.length ? `<div class="chat">${entries(chat)}</div><form id="chat" class="say"><input aria-label="Party message" name="chat" required maxlength="500" value="${e(draft.chat)}" placeholder="Message the party…"><button class="btn primary">Send</button></form>` : '<p>Form a party to start talking.</p>'}</section></div>`;
 }
 function person(m, n) {
-  return `<div class="person"><img alt="" src="art/${roles[m.role][2]}.webp"><div><b>${e(m.name)}</b><small>Lv. ${m.level} ${roles[m.role][0]} · ${e(state.lore[m.location])}</small></div>${n}</div>`;
+  return `<div class="person"><button data-inspect="${e(m.id)}" aria-label="View ${e(m.name)}’s profile" title="View profile"><img alt="" src="${heroFace(m.id, 'art/' + roles[m.role][2] + '.webp')}"></button><div><button data-inspect="${e(m.id)}" class="person-name"><b>${e(m.name)}</b>${i('chevron', 14)}</button><small>Lv. ${m.level} ${roles[m.role][0]} · ${e(state.lore[m.location])}</small></div>${n}</div>`;
 }
 function vote() {
   const v = state.vote,
@@ -419,6 +439,7 @@ function result() {
     r = h.result;
   return `<section class="panel results"><div class="vista" style="--scene:url('art/${r.site}.webp')"><div>${eyebrow(e(state.lore[r.site]) + ' · Tier ' + r.tier)}<h1>${r.practice ? (r.won ? 'Practice victory' : 'Practice ended') : r.won ? (r.change ? 'Chapter complete' : 'Victory') : 'Retreat'}</h1></div></div>
  <div class="prose">${r.change ? '<p class="lead">' + e(r.change) + '</p>' : ''}<p>${e(r.text)}</p>
+ ${playedCards(r.plays || [])}
  ${r.last.length ? `<details><summary>Final actions</summary>${r.last.map((text) => '<p>' + e(text) + '</p>').join('')}</details>` : ''}
  <div class="line">${!r.practice && h.offers.length ? button({ op: 'dismiss' }, 'Choose a card', 'primary').replace('data-action', 'data-next="rewards" data-action') : ''}
  ${button({ op: 'dismiss', bank: !r.practice }, r.won && !r.practice ? 'Bank & return' : 'Return to hunts', '').replace('data-action', 'data-next="hunt" data-action')}
@@ -434,6 +455,7 @@ function render() {
   const active = document.activeElement,
     focus = active?.getAttribute('name'),
     pos = active?.selectionStart;
+  applyBackdrop(lobby ? null : state.me);
   if (lobby || !state.me) {
     game.innerHTML = onboarding();
     return;
@@ -470,6 +492,10 @@ document.addEventListener('input', (ev) => {
   if (['name', 'role', 'code', 'say', 'chat', 'prompt'].includes(k)) draft[k] = ev.target.value;
 });
 document.addEventListener('change', (ev) => {
+  if (ev.target.hasAttribute('data-visibility')) {
+    setShowOthers(ev.target.checked);
+    render();
+  }
   if (ev.target.dataset.tier) {
     draft['tier' + ev.target.dataset.tier] = Number(ev.target.value);
     render();
@@ -488,7 +514,24 @@ document.addEventListener('click', async (ev) => {
   const b = ev.target.closest('button');
   if (!b || b.disabled) return;
   const d = b.dataset;
-  if (d.action) {
+  if ('studio' in d) {
+    if (!state.me || state.battle) return;
+    if (modal.open) modal.close();
+    revision++;
+    openStudio({
+      state,
+      slot: d.studio,
+      save: saveArtwork,
+      refresh: () => request('state'),
+      onClose: () => {
+        render();
+        poll();
+      },
+    });
+  } else if (d.inspect) {
+    const who = [state.me, ...state.party, ...state.others].find((m) => m.id === d.inspect);
+    if (who) dialog(profileSheet(who, state));
+  } else if (d.action) {
     const a = JSON.parse(d.action);
     await send(a, d.next);
   } else if (d.tab) {
@@ -543,7 +586,7 @@ function fingerprint(r) {
   return JSON.stringify(r, (k, v) => (['seconds', 'gather_in', 'feedback'].includes(k) ? undefined : v));
 }
 async function poll() {
-  if (waiting || lobby || modal.open) return;
+  if (waiting || lobby || modal.open || $('#art-studio[open]')) return;
   const id = ++revision;
   try {
     const r = await request('state');
@@ -561,6 +604,9 @@ async function poll() {
   }
 }
 poll();
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) poll();
+});
 setInterval(() => {
   if (!document.hidden) poll();
 }, 1600);

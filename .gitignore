@@ -10,3 +10,6 @@ data/
 .env
 .DS_Store
 *.log
+RECOVERY.txt
+*.lastclaim.json
+backups/

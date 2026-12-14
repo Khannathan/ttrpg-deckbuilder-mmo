@@ -335,6 +335,7 @@ def finish(w, fid, retreat=False):
             "text": detail,
             "change": change,
             "last": list(f.get("log", []))[-4:],
+            "plays": f.get("plays", []),
         }
         h["version"] = h.get("version", 0) + 1
 
@@ -608,6 +609,28 @@ def tick(db):
     return changed
 
 
+def shared_art(w, viewer):
+    """Show profile art throughout the world and only cards witnessed in play."""
+    fight = w["fights"].get(viewer.get("fight"))
+    recent = fight or viewer.get("result") or {}
+    revealed = {(p["heroId"], "card." + p["cardId"]) for p in recent.get("plays", [])}
+    shared = {}
+    for hid, hero in w["heroes"].items():
+        public_art = {
+            slot: image
+            for slot, image in hero.get("art", {}).items()
+            if not slot.startswith("card.") or (hid, slot) in revealed
+        }
+        aliases = {
+            slot: alias
+            for slot, alias in hero.get("aliases", {}).items()
+            if (hid, slot) in revealed
+        }
+        if public_art or aliases:
+            shared[hid] = {"art": public_art, "aliases": aliases}
+    return shared
+
+
 def view(db, pid, host):
     roster = []
     for wid, hid in db.get("roster", {}).get(pid, []):
@@ -633,6 +656,7 @@ def view(db, pid, host):
     invitation = w["heroes"].get(h.get("invited"))
     data.update(
         me=h,
+        artPublic=shared_art(w, h),
         world=w["id"],
         lore={k: v for k, v in w["lore"].items() if k != "secret"},
         outcome=w["outcome"],

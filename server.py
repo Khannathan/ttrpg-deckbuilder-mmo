@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from game import session, story
+from game import artwork, session, story
 
 ROOT = Path(__file__).resolve().parent
 WEB = (ROOT / "web").resolve()
@@ -75,6 +75,7 @@ class Store:
             body, self.key = db.execute("SELECT body, session_key FROM save").fetchone()
             if not isinstance(json.loads(body), dict):
                 raise sqlite3.DatabaseError("This save cannot be opened.")
+            artwork.initialize(db)
         if body != "{}":
             self._backup(directory)
 
@@ -174,6 +175,25 @@ class Store:
         state.pop("_recovery")
         return "Hero restored. This browser now holds your seat."
 
+    def edit_art(self, pid, host, action):
+        # The picture, ownership entry and assignment must be committed together.
+        with closing(sqlite3.connect(self.path, timeout=10)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            state = json.loads(db.execute("SELECT body FROM save").fetchone()[0])
+            session.tick(state)
+            feedback = artwork.apply(db, state, pid, host, action)
+            view = session.view(state, pid, host)
+            artwork.decorate(db, state, pid, host, view)
+            result = _encode({**view, "feedback": feedback}).encode()
+            db.execute("UPDATE save SET body=?", (_encode(state),))
+            return result
+
+    def read_art(self, pid, host, key):
+        with closing(sqlite3.connect(self.path, timeout=10)) as db, db:
+            db.execute("BEGIN")
+            state = json.loads(db.execute("SELECT body FROM save").fetchone()[0])
+            return artwork.fetch(db, state, pid, host, key)
+
     def transact(self, pid, host, action=None, reply=None, *, snapshot=False):
         # BEGIN IMMEDIATE serializes read-modify-write across browsers, even if a second
         # host instance accidentally points at this save. No network I/O under this lock.
@@ -200,6 +220,7 @@ class Store:
                     else:
                         feedback = session.apply(state, pid, host, action, reply)
                 view = session.view(state, pid, host)
+                artwork.decorate(db, state, pid, host, view)
                 if action is not None:
                     view = {**view, "feedback": feedback}
                 result = _encode(view).encode()
@@ -253,21 +274,32 @@ class Handler(BaseHTTPRequestHandler):
         # No request targets, invite links or story text in the terminal.
         pass
 
-    def _respond(self, status, body, mime="application/json; charset=utf-8"):
+    def _respond(
+        self,
+        status,
+        body,
+        mime="application/json; charset=utf-8",
+        *,
+        artwork_image=False,
+    ):
         self.send_response(status)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header(
-            "Cache-Control",
-            "no-store" if mime.startswith("application/json") else "no-cache",
-        )
+        if artwork_image:
+            self.send_header("Cache-Control", "private, max-age=31536000, immutable")
+            self.send_header("Vary", "Cookie")
+        else:
+            self.send_header(
+                "Cache-Control",
+                "no-store" if mime.startswith("application/json") else "no-cache",
+            )
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; style-src 'self' 'unsafe-inline'; "
-            "img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; "
+            "img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; "
             "form-action 'self'",
         )
         if self.cookie:
@@ -340,7 +372,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(404, "File not found.")
         self._respond(200, file.read_bytes(), mime)
 
-    def _action(self):
+    def _action(self, limit=MAX_ACTION):
         if self.headers.get_content_type() != "application/json":
             raise ValueError("Expected JSON.")
         lengths = self.headers.get_all("Content-Length", [])
@@ -351,7 +383,7 @@ class Handler(BaseHTTPRequestHandler):
         ):
             raise ValueError("Invalid request length.")
         size = int(lengths[0])
-        if not 0 < size <= MAX_ACTION:
+        if not 0 < size <= limit:
             raise ValueError("Invalid request length.")
         raw = self.rfile.read(size)
         try:
@@ -382,6 +414,16 @@ class Handler(BaseHTTPRequestHandler):
             if action["op"] in ("say", "generate"):
                 reply = self.server.ask(pid, self.host, action)
             result = self.server.store.transact(pid, self.host, action, reply)
+        elif self.command == "POST" and path == "/api/art":
+            action = self._action(artwork.MAX_BODY)
+            result = self.server.store.edit_art(self._player(), self.host, action)
+        elif self.command == "GET" and path.startswith("/api/art/"):
+            png = self.server.store.read_art(
+                self._player(), self.host, path.removeprefix("/api/art/")
+            )
+            if png is None:
+                return self._error(404, "Picture unavailable.")
+            return self._respond(200, png, "image/png", artwork_image=True)
         elif self.command == "GET" and path == "/api/state":
             result = self.server.store.transact(self._player(), self.host)
         elif self.command == "GET" and path == "/api/models":

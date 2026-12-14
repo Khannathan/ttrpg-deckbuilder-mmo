@@ -1,3 +1,4 @@
+import { heroFace } from './art.js';
 import { esc, icon } from './common.js';
 
 // The four travel sites use odd-row offset coordinates on a point-up grid.
@@ -272,7 +273,7 @@ function details(s, key) {
         ? `<div class="atlas-visitors">${people
             .map(
               (p) => `<span>
-      <img alt="" src="art/${portraits[p.role]}.webp">${esc(p.name)}${p.id === s.me.id ? ' (you)' : party.some((m) => m.id === p.id) ? ' · party' : ''}</span>`,
+      <img alt="" src="${heroFace(p.id, 'art/' + portraits[p.role] + '.webp')}">${esc(p.name)}${p.id === s.me.id ? ' (you)' : party.some((m) => m.id === p.id) ? ' · party' : ''}</span>`,
             )
             .join('')}</div>`
         : ''

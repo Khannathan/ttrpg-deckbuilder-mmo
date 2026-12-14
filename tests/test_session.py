@@ -308,6 +308,50 @@ class Campaign(unittest.TestCase):
             self.assertEqual(self.state(player)["battle"]["round"], 2)
         self.do(GUEST, "battle", move="auto", intent="attack")
 
+    def test_only_witnesses_see_the_finishing_card_until_results_are_dismissed(self):
+        self.do(
+            OTHER, "join", code=self.state(HOST)["invite"], name="River", role="binder"
+        )
+        self.join_party()
+        _, hero = session.current(self.db, HOST)
+        hero["art"] = {
+            "portrait": "a" * 64,
+            "card.strike": "b" * 64,
+            "card.brace": "c" * 64,
+        }
+        hero["aliases"] = {"card.strike": "Sunrise", "card.brace": "Shelter"}
+        hid = hero["id"]
+        profile = {"art": {"portrait": "a" * 64}, "aliases": {}}
+
+        self.do(HOST, "hunt", site="quarry", tier=1)
+        self.vote(GUEST, True)
+        self.assertEqual(self.state(GUEST)["artPublic"][hid], profile)
+        world, hero = session.current(self.db, HOST)
+        fight = world["fights"][hero["fight"]]
+        fight["enemies"][0]["hp"] = 1
+        # Guarantee a lethal attack regardless of the initial shuffle.
+        attacker = next(a for a in fight["allies"] if a["id"] == hid)
+        attacker["hand"] = ["strike", "brace"]
+        card = next(
+            c for c in self.state(HOST)["battle"]["hand"] if c["id"] == "strike"
+        )
+        self.do(
+            HOST, "battle", move="play", index=card["index"], target=card["targets"][0]
+        )
+
+        guest = self.state(GUEST)
+        self.assertTrue(guest["me"]["result"]["won"])
+        self.assertEqual(
+            guest["artPublic"][hid],
+            {
+                "art": {**profile["art"], "card.strike": "b" * 64},
+                "aliases": {"card.strike": "Sunrise"},
+            },
+        )
+        self.assertEqual(self.state(OTHER)["artPublic"][hid], profile)
+        self.do(GUEST, "dismiss")
+        self.assertEqual(self.state(GUEST)["artPublic"][hid], profile)
+
     def test_abandoned_lift_claim_releases_without_payment(self):
         self.do(HOST, "hunt", site="mine", tier=1, approach="rescue")
         world, hero = session.current(self.db, HOST)

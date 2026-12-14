@@ -43,6 +43,68 @@ def auto(f):
 
 
 class BattleRules(unittest.TestCase):
+    def test_party_sees_only_spent_cards_with_resolved_rules(self):
+        f = fight(
+            "quarry",
+            "",
+            hero(relic="fork", upgrades={"interpose": 1}),
+            hero("cantor", key="singer"),
+        )
+        f["allies"][0]["hand"] = ["interpose", "strike"]
+        f["allies"][1]["hand"] = ["echo", "verse"]
+        self.assertEqual(c.view(f, "singer")["plays"], [])
+        play(f, "singer")
+        play(f, "pc", hid="singer")
+        expected = [
+            {
+                "seq": 1,
+                "heroId": "pc",
+                "cardId": "interpose",
+                "name": "Interpose",
+                "who": "Warden pc",
+                "target": "Cantor singer",
+                "round": 1,
+                "cost": 1,
+                "text": "Give any ally 11 Guard.",
+            },
+            {
+                "seq": 2,
+                "heroId": "singer",
+                "cardId": "echo",
+                "name": "Reprise",
+                "who": "Cantor singer",
+                "target": "Warden pc",
+                "round": 1,
+                "cost": 1,
+                "text": "Repeat Interpose. Gain 3 Guard.",
+            },
+        ]
+        for member in f["members"]:
+            self.assertEqual(c.view(f, member)["plays"], expected)
+
+    def test_auto_plays_keep_last_eight_through_save_and_winning_hit(self):
+        f = fight("quarry", "", hero(deck=["quick"] * 12))
+        for _ in range(2):
+            c.act(f, "pc", {"move": "auto", "intent": "attack"})
+        f = json.loads(json.dumps(f))
+        self.assertEqual([p["seq"] for p in f["plays"]], list(range(3, 11)))
+        self.assertEqual(auto(f), "won")
+        plays = c.view(f, "pc")["plays"]
+        self.assertEqual([p["seq"] for p in plays], list(range(4, 12)))
+        self.assertEqual(plays[-1]["cardId"], "quick")
+        self.assertEqual(plays[-1]["target"], "Saltbound")
+        self.assertEqual(plays[-1]["round"], 3)
+        self.assertEqual(plays[-1]["cost"], 0)
+
+    def test_older_fight_starts_recording_on_next_card(self):
+        f = fight("mine", "rescue")
+        del f["plays"]
+        f["allies"][0]["hand"] = ["strike"]
+        c.act(f, "pc", {"move": "listen"})
+        self.assertEqual(c.view(f, "pc")["plays"], [])
+        play(f, "winch")
+        self.assertEqual(f["plays"][0]["seq"], 1)
+
     def test_blood_debt_is_explicit_and_does_not_change_the_draw(self):
         normal = fight(lore={"hard": True, "debt": 8})
         harder = fight(hard=True)

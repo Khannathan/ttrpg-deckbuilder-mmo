@@ -1,5 +1,6 @@
 // Combat presentation only. The host supplies legal targets, card text and enemy plans.
 import { esc, icon } from './common.js';
+import { heroAlias, heroArt, heroFace } from './art.js';
 
 const portraits = {
   warden: 0,
@@ -44,9 +45,85 @@ const illustrations = {
   chord: 11,
   choir: 15,
 };
-const faceFor = (u) => (u.id === 'returned' ? 15 : (portraits[u.role] ?? portraits[u.kind] ?? 3));
+function faceFor(u) {
+  const fallback = `art/${u.id === 'returned' ? 15 : (portraits[u.role] ?? portraits[u.kind] ?? 3)}.webp`;
+  return u.kind === 'hero' ? heroFace(u.id, fallback) : fallback;
+}
 export function artFor(c) {
   return illustrations[c.id] ?? { Attack: 4, Guard: 5, Arcane: 6 }[c.type] ?? 11;
+}
+
+function aliasFor(hero, card) {
+  const alias = heroAlias(hero, 'card.' + card.id);
+  return alias === card.name ? '' : alias;
+}
+
+function cardName(hero, card) {
+  const alias = aliasFor(hero, card);
+  return alias ? `${alias} (${card.name})` : card.name;
+}
+
+// Build reveals exclusively from the host's resolved plays. A hero's other
+// cards, hand size and draw order are never part of the shared display.
+function recentPlays(plays) {
+  return [...(plays || [])].reverse().map((p) => {
+    const card = { id: p.cardId, name: p.name };
+    const alias = aliasFor(p.heroId, card);
+    const art = heroArt(p.heroId, 'card.' + p.cardId);
+    return {
+      ...p,
+      alias,
+      custom: !!(alias || art),
+      image: art || `art/${artFor(card)}.webp`,
+    };
+  });
+}
+
+function playEntry(p) {
+  const image = `<img src="${esc(p.image)}" alt="">`;
+  const entry = `<span class="bt-play-entry">
+    ${image}
+    <span>
+      <small>Round ${esc(p.round)} · ${esc(p.cost)} AP</small>
+      <strong>${esc(p.alias || p.name)}${p.alias ? ` <span>· ${esc(p.name)}</span>` : ''}</strong>
+      <span class="bt-play-path">${esc(p.who)} ${icon('arrow', 13)} ${esc(p.target)}</span>
+      <span>${esc(p.text)}</span>
+    </span>
+  </span>`;
+  if (!p.custom) return entry;
+  return `<details class="bt-inspect-play" data-play="${esc(p.seq)}">
+    <summary title="Inspect card art">${entry}${icon('plus', 14)}${icon('minus', 14)}</summary>
+    <img src="${esc(p.image)}" alt="${esc(p.alias || p.name)} artwork">
+  </details>`;
+}
+
+// Results may also be a legacy save. Keep them compact, showing each
+// player's individual design at most once for a given card.
+export function playedCards(plays) {
+  const designs = new Map();
+  for (const p of recentPlays(plays)) {
+    const key = p.heroId + ':' + p.cardId;
+    if (p.custom && !designs.has(key)) designs.set(key, p);
+    if (designs.size === 2) break;
+  }
+  if (!designs.size) return '';
+  return `<section class="bt-play-gallery" aria-label="Custom cards played">${[...designs.values()].map(playEntry).join('')}</section>`;
+}
+
+function latestPlay(p) {
+  if (!p) return '';
+  const back = heroArt(p.heroId, 'back');
+  return `<button type="button" class="bt-latest" data-b-command="plays" data-seq="${esc(p.seq)}" title="View recent plays">
+    <span class="bt-play-thumb">
+      ${back ? `<img class="bt-card-back" alt="" src="${esc(back)}">` : ''}
+      <img src="${esc(p.image)}" alt="">
+    </span>
+    <span class="bt-preview">
+      <strong>${esc(p.alias || p.name)}${p.alias ? ` <small>· ${esc(p.name)}</small>` : ''}</strong>
+      <span>${esc(p.who)} ${icon('arrow', 12)} ${esc(p.target)}</span>
+    </span>
+    <span class="bt-history">Recent plays</span>${icon('chevron', 15)}
+  </button>`;
 }
 
 const percent = (unit) => Math.max(0, Math.min(100, (100 * unit.hp) / unit.max_hp));
@@ -55,6 +132,8 @@ const positions = new Map();
 let previous;
 let controls;
 let orderDraft;
+let playDraft;
+let revealed;
 const turnKey = (b) => JSON.stringify([b.id, b.me.id, b.round, b.hand.map((c) => c.id)]);
 
 function fighter(b, u, friendly) {
@@ -97,11 +176,11 @@ function fighter(b, u, friendly) {
       data-b-unit="${esc(u.id)}" title="Inspect ${esc(u.name)}">
       ${alert}
       <span class="bt-plaque">
-        <span class="bt-face" style="background-image:url('art/${faceFor(u)}.webp')"></span>
+        <span class="bt-face" style="background-image:url('${esc(faceFor(u))}')"></span>
         <span class="bt-line">
           <span class="bt-name">${esc(u.name)}</span>
           <span class="bt-stats">
-            ${icon('heart', 12)} <b>${u.hp}</b> / ${u.max_hp}
+            ${icon('heart', 12)} <span><b>${u.hp}</b> / ${u.max_hp}</span>
             ${u.guard ? `<span class="bt-guard">${icon('shield', 13)}${u.guard}</span>` : ''}
           </span>
           <span class="bt-hp"><i style="width:${percent(u)}%"></i></span>
@@ -114,21 +193,25 @@ function fighter(b, u, friendly) {
     </button>`;
 }
 
-function handCard(c, n) {
+function handCard(hero, c, n) {
   const canPlay = c.playable && c.targets.length;
   const note = canPlay ? (c.targets.length > 1 ? 'Choose a target' : 'Play card') : c.reason || 'Unavailable';
   const type = c.type.toLowerCase();
+  const art = heroArt(hero, 'card.' + c.id);
+  const alias = aliasFor(hero, c);
+  const center = art ? 50 : [0, 1, 2, 3, 12, 15].includes(artFor(c)) ? 21 : 39;
   return `<button type="button" class="bt-card bt-${esc(type)}" data-b-card="${c.index}"
     draggable="${!!canPlay}" aria-disabled="${!canPlay}" title="${esc(note)}"
-    aria-label="${esc(c.name + ', ' + c.cost + ' AP. ' + c.text + ' ' + note)}">
+    aria-label="${esc(cardName(hero, c) + ', ' + c.cost + ' AP. ' + c.text + ' ' + note)}">
     <span class="bt-paper">
-      <span class="bt-picture" style="background-image:url('art/${artFor(c)}.webp');background-position:center ${[0, 1, 2, 3, 12, 15].includes(artFor(c)) ? 21 : 39}%">
+      <span class="bt-picture" style="background-image:url('${esc(art || `art/${artFor(c)}.webp`)}');background-position:center ${center}%">
         <span class="bt-cost">${c.cost}</span>
         <kbd>${n + 1}</kbd>
         <span class="bt-sigil">${icon(c.icon || 'star', 13)} ${esc(c.type)}</span>
       </span>
       <span class="bt-description">
-        <span class="bt-title">${esc(c.name)}${c.upgrade ? ` <sup>+${c.upgrade}</sup>` : ''}</span>
+        <span class="bt-title">${esc(alias || c.name)}${c.upgrade ? ` <sup>+${c.upgrade}</sup>` : ''}</span>
+        ${alias ? `<span class="bt-original">${esc(c.name)}</span>` : ''}
         <span class="bt-effect">${esc(c.text)}</span>
         <span class="bt-ornament" aria-hidden="true">${icon('spark', 11)}</span>
       </span>
@@ -137,6 +220,7 @@ function handCard(c, n) {
 }
 
 function piles(b) {
+  const back = heroArt(b.me.id, 'back');
   return [
     ['draw', 'Draw'],
     ['discard', 'Discard'],
@@ -145,6 +229,7 @@ function piles(b) {
     .map(
       ([key, label]) =>
         `<button type="button" class="bt-stack" data-b-pile="${key}" title="Inspect ${label.toLowerCase()} pile">
+      ${back && key === 'draw' ? `<img src="${esc(back)}" alt="" class="bt-back">` : ''}
       <span>${label}</span><b>${b[key]}</b></button>`,
     )
     .join('');
@@ -161,6 +246,17 @@ function instructions(b) {
 
 export function battle(state) {
   const b = state.battle;
+  const plays = recentPlays(b.plays);
+  const shared = b.allies.filter((u) => u.kind === 'hero').length > 1;
+  const latest = shared || heroArt(b.me.id, 'back') || plays.some((p) => p.custom) ? plays[0] : null;
+  const openPlays = globalThis.document?.querySelector('.bt-dialog[open] .bt-play-list');
+  playDraft =
+    b.id === previous && openPlays
+      ? {
+          scroll: openPlays.closest('dialog').scrollTop,
+          expanded: [...openPlays.querySelectorAll('[data-play][open]')].map((el) => el.dataset.play),
+        }
+      : null;
   if (b.id !== previous) positions.clear();
   // Another party member can change the board while we are typing. Preserve
   // our command, then regenerate the order previews from their latest move.
@@ -174,7 +270,7 @@ export function battle(state) {
   const site = ['quarry', 'mine', 'road'].includes(b.site) ? b.site : 'mine';
   const noTurn = b.me.done || b.me.hp <= 0;
   const canRetreat = !state.party?.length || state.party[0].id === b.me.id;
-  const timed = b.allies.filter((u) => u.kind === 'hero').length > 1 && state.seconds != null;
+  const timed = shared && state.seconds != null;
   const pips = Array.from(
     { length: Math.max(3, b.me.ap) },
     (_, i) => `<i class="${i < b.me.ap ? 'lit' : ''}"></i>`,
@@ -210,6 +306,7 @@ export function battle(state) {
       <div class="bt-announcement" role="status">
         <button data-b-command="log" title="Open battle log">${icon('scroll', 16)}
           <span>${esc(b.log.at(-1) || b.hint || 'View battle log')}</span> ${icon('chevron', 16)}</button>
+        ${latestPlay(latest)}
       </div>
       <div class="bt-tray">
         <div class="bt-resources">
@@ -220,7 +317,7 @@ export function battle(state) {
           <div class="bt-piles">${piles(b)}</div>
         </div>
         <div class="bt-hand ${b.hand.length > 5 ? 'bt-large' : ''}">
-          ${b.hand.length ? b.hand.map(handCard).join('') : '<p class="muted">No cards in hand</p>'}
+          ${b.hand.length ? b.hand.map((c, n) => handCard(b.me.id, c, n)).join('') : '<p class="muted">No cards in hand</p>'}
         </div>
         <div class="bt-turn">
           <button class="btn" data-b-command="orders" ${noTurn ? 'disabled' : ''}>${icon('users', 16)} Give order</button>
@@ -240,9 +337,10 @@ export function battle(state) {
 function unitDetails(b, u) {
   const sources = b.enemies.filter((e) => e.target === u.id && e.damage > 0);
   const tags = u.tags.map((t) => `<span class="bt-tag">${esc(t)}</span>`).join('');
+  const picture = u.kind === 'hero' ? heroArt(u.id, 'full', faceFor(u)) : faceFor(u);
   return `
     <div class="bt-detail">
-      <img src="art/${faceFor(u)}.webp" alt="">
+      <img src="${esc(picture)}" alt="">
       <div>
         <div class="bt-label">${esc(u.role || u.kind)}</div>
         <p>${u.hp} / ${u.max_hp} HP · ${u.guard} Guard</p>
@@ -271,6 +369,10 @@ function tactics(b) {
 
 function orders(b) {
   const example = b.orders.find((o) => o.id === 'protect') || b.orders[1];
+  const preview = (text) => {
+    const card = b.hand.find((c) => text.startsWith(c.name + ' → '));
+    return card ? cardName(b.me.id, card) + text.slice(card.name.length) : text;
+  };
   return `<p>Your hero plays from this hand and ends the turn. You take over again next round.</p>
     <label class="bt-order-prompt">Type a priority or choose one below
       <input data-b-priority type="text" maxlength="100" placeholder="${esc(example.name)}" autocomplete="off">
@@ -280,7 +382,7 @@ function orders(b) {
       .map(
         (o) => `<button data-b-order="${esc(o.id)}" class="bt-choice">
       <strong>${esc(o.name)}</strong><span>${esc(o.text)}</span>
-      ${o.preview ? `<small>First move · ${esc(o.preview)}</small>` : ''}
+      ${o.preview ? `<small>First move · ${esc(preview(o.preview))}</small>` : ''}
     </button>`,
       )
       .join('')}`;
@@ -312,8 +414,11 @@ function suggestOrder(dialog, b, value) {
       : 'No matching order is available. Choose another priority.';
 }
 
-function pileList(b, pile) {
+function pileList(state, pile) {
+  const b = state.battle;
   const names = b[pile + '_ids'] || [];
+  const cards = Object.values(state.economy?.cards || {});
+  const back = pile === 'draw' && heroArt(b.me.id, 'back');
   const counts = new Map();
   for (const name of names) counts.set(name, (counts.get(name) || 0) + 1);
   const info = {
@@ -322,9 +427,18 @@ function pileList(b, pile) {
     exhausted: 'These cards return after this fight.',
   };
   return (
+    (back ? `<img class="bt-deck-art" src="${esc(back)}" alt="Card back">` : '') +
     `<p>${info[pile]}</p>` +
     (names.length
-      ? [...counts].map(([name, n]) => `<p class="bt-pile-row">${esc(name)} <b>×${n}</b></p>`).join('')
+      ? [...counts]
+          .map(([name, n]) => {
+            const card = cards.find((c) => c.name === name);
+            const art = card && heroArt(b.me.id, 'card.' + card.id);
+            return `<p class="bt-pile-row">
+          ${art ? `<img src="${esc(art)}" alt="">` : ''}
+          <span>${esc(card ? cardName(b.me.id, card) : name)}</span> <b>×${n}</b></p>`;
+          })
+          .join('')
       : '<p>This pile is empty.</p>')
   );
 }
@@ -341,6 +455,13 @@ export function bindBattle(state, send) {
   const prompt = root.querySelector('.bt-prompt');
   const banner = root.querySelector('.bt-announcement');
   const initialBanner = banner.innerHTML;
+  const reveal = banner.querySelector('.bt-latest');
+  if (reveal) {
+    const playKey = b.id + '/' + reveal.dataset.seq;
+    if (revealed !== playKey) reveal.classList.add('bt-reveal');
+    revealed = playKey;
+  }
+  const nameFor = (c) => cardName(b.me.id, c);
   const unitButtons = [...root.querySelectorAll('[data-b-unit]')];
   const cards = [...root.querySelectorAll('[data-b-card]')];
   const key = turnKey(b);
@@ -376,8 +497,8 @@ export function bindBattle(state, send) {
     prompt.textContent = !c.playable
       ? c.reason
       : !single
-        ? c.name + ' · Select a highlighted target.'
-        : c.name + ' → ' + single.name + (damage ? ' · ' + damage + ' damage before Guard' : '');
+        ? nameFor(c) + ' · Select a highlighted target.'
+        : nameFor(c) + ' → ' + single.name + (damage ? ' · ' + damage + ' damage before Guard' : '');
   }
 
   function select(c) {
@@ -393,13 +514,13 @@ export function bindBattle(state, send) {
       node.querySelector('.bt-target-key').textContent = n >= 0 ? n + 1 : '';
       node.title =
         n >= 0
-          ? 'Play ' + c.name + ' on ' + byId(node.dataset.bUnit).name
+          ? 'Play ' + nameFor(c) + ' on ' + byId(node.dataset.bUnit).name
           : 'Inspect ' + byId(node.dataset.bUnit).name;
     }
     preview(c);
     if (c) {
-      prompt.textContent = 'Choose a target for ' + c.name + '. Escape cancels.';
-      banner.innerHTML = `<div class="bt-aimbox"><strong>${esc(c.name)} ${icon('arrow', 15)}</strong>
+      prompt.textContent = 'Choose a target for ' + nameFor(c) + '. Escape cancels.';
+      banner.innerHTML = `<div class="bt-aimbox"><strong>${esc(nameFor(c))} ${icon('arrow', 15)}</strong>
         ${c.targets
           .map(
             (id, i) =>
@@ -438,7 +559,7 @@ export function bindBattle(state, send) {
     if (!c || noTurn) return;
     if (!c.playable || !c.targets.length) {
       select(null);
-      prompt.textContent = c.reason || 'No legal targets for ' + c.name;
+      prompt.textContent = c.reason || 'No legal targets for ' + nameFor(c);
     } else if (c.targets.length === 1) {
       commit({ move: 'play', index: c.index, target: c.targets[0] });
     } else {
@@ -455,7 +576,7 @@ export function bindBattle(state, send) {
        ${b.hand
          .map(
            (c) => `<button class="bt-choice" data-b-keep="${c.index}">
-         <strong>${esc(c.name)} · ${c.cost} AP</strong>
+         <strong>${esc(nameFor(c))} · ${c.cost} AP</strong>
          <span>${esc(c.text)}</span></button>`,
          )
          .join('')}
@@ -469,6 +590,8 @@ export function bindBattle(state, send) {
     cancel: () => select(null),
     close: () => dialog.close(),
     guide: () => show('Field guide', tactics(b)),
+    plays: () =>
+      show('Recent plays', `<div class="bt-play-list">${recentPlays(b.plays).map(playEntry).join('')}</div>`),
     log: () =>
       show(
         'Battle log',
@@ -531,7 +654,7 @@ export function bindBattle(state, send) {
     else if (data.bPile)
       show(
         { draw: 'Draw pile', discard: 'Discard pile', exhausted: 'Spent cards' }[data.bPile],
-        pileList(b, data.bPile),
+        pileList(state, data.bPile),
       );
   });
 
@@ -556,7 +679,7 @@ export function bindBattle(state, send) {
     if (!card?.playable || busy || noTurn) return e.preventDefault();
     dragging = true;
     e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', card.name);
+    e.dataTransfer.setData('text/plain', nameFor(card));
     select(card);
   });
   root.addEventListener('dragover', (e) => {
@@ -603,6 +726,12 @@ export function bindBattle(state, send) {
   const aimedCard = aim?.key === key && byIndex(aim.index);
   if (aimedCard?.playable && aimedCard.text === aim.effect && !noTurn) select(aimedCard);
   else aim = null;
+  if (playDraft != null && reveal) {
+    commands.plays();
+    for (const el of dialog.querySelectorAll('[data-play]'))
+      el.open = playDraft.expanded.includes(el.dataset.play);
+    dialog.scrollTop = playDraft.scroll;
+  }
   if (orderDraft?.turn === key && !noTurn) {
     commands.orders();
     const input = dialog.querySelector('[data-b-priority]');
