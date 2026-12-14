@@ -1,0 +1,42 @@
+export const esc = (x) =>
+  String(x ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  );
+const paths = {
+  sword: 'M3 21l6-6m-4-2 6 6m-4-4L16 4l5-1-1 5-10 9M4 4l6 6m4 4 7 7m-8-2 6-6',
+  shield: 'M12 2 3 5v6q0 6 9 11 9-5 9-11V5ZM12 6v11M8 10h8',
+  heart: 'M12 21 3 12C-2 3 9 1 12 7c4-6 14-4 9 5Z',
+  map: 'M2 5 9 2l6 3 7-3v17l-7 3-6-3-7 3Zm7-3v17m6-14v17',
+  book: 'M12 6Q7 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15',
+  cards: 'M9 4h12v17H9ZM5 19 1 4l5-1m9 5-3 4 3 4 3-4Z',
+  pick: 'M4 20 16 8M5 4q13-3 15 15Q17 9 5 4ZM15 6l3-3',
+  users: 'M9 12a4 4 0 1 0-.1 0M2 21v-2c0-7 14-7 14 0v2m-1-16a4 4 0 0 1 0 7m3 3q4 1 4 6',
+  star: 'M12 2l3 7 7 .3-5.4 5L18 22l-6-4-6 4 1.4-7.7-5.4-5L9 9Z',
+  chevron: 'M9 5l7 7-7 7',
+  gear: 'M10 2h4l1 3 3-1 3 4-2 2 1 3 2 1-2 5-3-1-2 1-1 3h-4l-1-3-2-1-3 1-2-5 2-1 1-3-2-2 3-4 3 1ZM12 8a4 4 0 1 1-.01 0',
+  coin: 'M12 2a10 10 0 1 1-.01 0 M12 6l4 6-4 6-4-6Z',
+  fire: 'M13 2Q3 8 5 17C8 25 22 21 20 12L16 7l-2 4ZM12 14q-5 5 0 7 5-2 0-7',
+  spark: 'M12 1l2.5 8.5L23 12l-8.5 2.5L12 23l-2.5-8.5L1 12l8.5-2.5Z',
+  flag: 'M4 22V3q4-2 8 0t8 0v11q-4 2-8 0t-8 0',
+  close: 'M5 5l14 14M19 5 5 19',
+  check: 'M3 12l6 6L21 5',
+  arrow: 'M2 12h19m-7-7 7 7-7 7',
+  gem: 'M2 9l5-6h10l5 6-10 13Zm0 0h20M7 3l5 19L17 3',
+  eye: 'M1 12q11-16 22 0-11 16-22 0ZM12 8a4 4 0 1 1-.01 0',
+  plus: 'M4 12h16M12 4v16',
+  minus: 'M4 12h16',
+  crown: 'M4 17 2 5l6 5 4-8 4 8 6-5-2 12ZM5 21h14',
+  bag: 'M4 7h16l2 14H2ZM8 9V6a4 4 0 0 1 8 0v3',
+  bell: 'M4 18Q6 15 6 10a6 6 0 0 1 12 0q0 5 2 8ZM12 2v2m-3 16q3 4 6 0',
+  music: 'M9 18V5l12-3v13M9 9l12-3M9 18a3.5 3 0 1 1-.1-.5M21 15a3.5 3 0 1 1-.1-.5',
+  chain: 'M10 7l3-3a5 5 0 0 1 7 7l-3 3M7 10l-3 3a5 5 0 0 0 7 7l3-3M8 16l8-8',
+  clock: 'M12 2a10 10 0 1 1-.01 0M12 6v6l4 2',
+  scroll: 'M4 3h15a3 3 0 0 1 3 3v2h-5m3-5q-3 0-3 3v12a3 3 0 0 1-3 3H3l-1-4h10q0 4 3 4M5 3v14m3-9h6m-6 4h4',
+  lock: 'M5 10h14v11H5ZM8 10V6a4 4 0 0 1 8 0v4m-4 4v3',
+  skull: 'M8 21v-4C-1 14 2 2 12 2s13 12 4 15v4ZM8 10a1.5 1.5 0 1 1-.1 0m8 0a1.5 1.5 0 1 1-.1 0m-4 8v3',
+  sound: 'M3 9h4l5-5v16l-5-5H3Zm13-2q5 5 0 10m3-14q7 9 0 18',
+  mute: 'M3 9h4l5-5v16l-5-5H3Zm13 0 6 6m0-6-6 6',
+};
+export const icon = (name, size = 18) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name] || paths.spark}"/></svg>`;
