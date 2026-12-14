@@ -1,3 +1,4 @@
+import { scenery, localProject } from './living.js';
 import { heroFace } from './art.js';
 import { esc, icon } from './common.js';
 
@@ -255,11 +256,12 @@ function details(s, key) {
   const stats = s.economy.sites[key],
     people = travelers(s, key);
   const known = key === 'town' || s.me.seen?.includes(key);
-  return `<div class="atlas-picture"><img src="art/${key}.webp" alt=""><span class="atlas-label">${icon(sites[key].mark, 15)}${sites[key].kind}</span></div>
+  return `<div class="atlas-picture"><img src="${scenery(s, key)}" alt=""><span class="atlas-label">${icon(sites[key].mark, 15)}${sites[key].kind}</span></div>
   <div class="atlas-copy">
     <div class="kicker">${here ? 'Your location' : known ? 'Visited' : 'Unvisited'}</div>
     <h2>${esc(s.lore[key])}</h2>
     <p>${esc(describe(s, key))}</p>
+    ${localProject(s, key)}
     ${
       stats
         ? `<div class="atlas-stats">

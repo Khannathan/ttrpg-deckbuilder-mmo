@@ -21,6 +21,31 @@ HAZARDS = {
     "mail": "Ironclad foes start odd rounds with Guard.",
     "fury": "Foes hit harder every other round.",
 }
+SHELL_GUARD = 7
+CINDER_BURN = 7
+OMENS = {
+    "salt": {
+        "name": "The Salt Wake",
+        "rule": (
+            f"Each round the foe with the most health gains {SHELL_GUARD} Guard per living hero. "
+            "Hit that foe with a 2-action card to strip all its Guard before damage."
+        ),
+    },
+    "ash": {
+        "name": "Ashfall",
+        "rule": (
+            f"If your first card each round is not a Guard card, you gain {CINDER_BURN} Burn. "
+            "Block the burn or transfer it before the round ends."
+        ),
+    },
+    "tide": {
+        "name": "The Drowned Moon",
+        "rule": (
+            "Finish odd rounds with at least 1 action unspent or start the next round "
+            "with only 1 action. Each hero must reach safety separately."
+        ),
+    },
+}
 
 # id, name, cost, type, icon, target, base potency, short rules text.
 # All powers come from these templates, the owner's current level and their
@@ -459,9 +484,18 @@ def new_fight(
     seed: int,
     *,
     hard: bool = False,
+    omen: str = "",
 ) -> State:
     if type(hard) is not bool:
         raise ValueError("Hard mode must be on or off.")
+    if not isinstance(omen, str) or (omen and omen not in OMENS):
+        raise ValueError("Choose an available omen.")
+    if omen and hard:
+        raise ValueError("Choose either an omen or Blood Debt.")
+    if omen and (
+        approach or (site == "mine" and outcome not in ("bounty", "rescue", "expose"))
+    ):
+        raise ValueError("Omens only affect regular hunts.")
     if not 1 <= len(heroes) <= 4 or type(tier) is not int or not 1 <= tier <= 10:
         raise ValueError("Invalid party size or danger tier.")
     if site != "mine" and approach:
@@ -483,6 +517,7 @@ def new_fight(
         "site": site,
         "tier": tier,
         "hard": hard,
+        "omen": omen,
         "debt": 0,
         "approach": approach,
         "members": [h["id"] for h in heroes],
@@ -501,6 +536,8 @@ def new_fight(
     }
     if hard:
         _log(f, DEBT_RULES)
+    if omen:
+        _log(f, OMENS[omen]["rule"])
     for h in heroes:
         role = h["role"]
         relic = h.get("relic", "")
@@ -633,6 +670,42 @@ def _aim(f, e, target, amount):
     )
 
 
+def _omen_hint(f, hero):
+    omen = f.get("omen")
+    if not omen:
+        return ""
+    if omen == "salt":
+        foe = _enemy(f, f["shell"])
+        if not foe or not foe["guard"]:
+            return "Salt shell broken this round."
+        return f"{foe['name']} · Use a 2-action hit to break {foe['guard']} Guard."
+    if not hero["hp"]:
+        return "Your companions face the omen."
+    if omen == "ash":
+        if not hero["played"] and not hero["done"]:
+            return f"Open with a Guard card or gain {CINDER_BURN} Burn."
+        return (
+            f"{hero['burn']} Burn before strikes."
+            if hero["burn"]
+            else "Clear of the cinders."
+        )
+    if f["round"] % 2 == 0:
+        return (
+            "High tide · Started with 1 action."
+            if hero["swept"]
+            else "High tide · Safe."
+        )
+    if hero["done"]:
+        return (
+            "Swept away · 1 action next round."
+            if hero["swept"]
+            else "Safe · Full actions next round."
+        )
+    if not hero["ap"]:
+        return "Swept away · 1 action next round."
+    return "Keep 1 action unspent or start next round with just 1."
+
+
 def _start_round(f):
     r = f["round"]
     for unit in f["allies"] + f["enemies"]:
@@ -641,8 +714,18 @@ def _start_round(f):
         return
     heroes = [p for p in _alive(f["allies"]) if p["kind"] == "hero"]
     for p in heroes:
-        p.update(ap=3, done=False, played=0, retain=False)
+        actions = 3
+        if f.get("omen") == "tide" and r % 2 == 0 and p["swept"]:
+            actions = 1
+            _log(f, f"High water costs {p['name']} two actions.")
+        p.update(ap=actions, done=False, played=0, retain=False)
         _draw(f, p, 5 - len(p["hand"]) + int(r == 1 and p["relic"] == "lamp"))
+    if f.get("omen") == "salt":
+        foe = max(_alive(f["enemies"]), key=lambda e: e["hp"])
+        f["shell"] = foe["id"]
+        bonus = SHELL_GUARD * len(heroes)
+        foe["guard"] += bonus
+        _log(f, f"Salt encases {foe['name']} in {bonus} Guard.")
     # Rotate pressure rather than multiplying a single blow by party size.
     scale = f["tier"] - 1
     if f["hazard"] == "smoke" and r % 2 == 0:
@@ -812,6 +895,8 @@ def _end(f, p, keep=None):
         raise ValueError("Play Brace and choose a remaining card to keep.")
     p["discard"].extend(c for i, c in enumerate(p["hand"]) if i != keep)
     p["hand"] = [] if keep is None else [p["hand"][keep]]
+    if f.get("omen") == "tide" and f["round"] % 2:
+        p["swept"] = not p["ap"]
     p.update(done=True, ap=0)
     if all(a["done"] or not a["hp"] for a in f["allies"] if a["kind"] == "hero"):
         _end_round(f)
@@ -963,6 +1048,17 @@ def _play(f, p, index, target_id):
     p["ap"] -= info["cost"]
     chosen = f["repeat"] if cid == "echo" else cid
     _log(f, f"{p['name']} plays {info['name']} on {target['name']}.")
+    if (
+        f.get("omen") == "salt"
+        and target_id == f["shell"]
+        and info["cost"] == 2
+        and target["guard"]
+    ):
+        target["guard"] = 0
+        _log(f, f"The salt shell around {target['name']} shatters.")
+    if f.get("omen") == "ash" and not p["played"] and info["type"] != "Guard":
+        p["burn"] += CINDER_BURN
+        _log(f, f"Cinders catch on {p['name']} for {CINDER_BURN} Burn.")
     if cid == "echo":
         p["guard"] += info["power"]
     elif info["cost"] <= 1:
@@ -1034,6 +1130,13 @@ def _best_move(f, p, intent):
         score = 240 if intent == "protect" else 150
         picks.append((score, {"move": "listen", "preview": "Listen to the work song"}))
     units = {u["id"]: u for u in f["allies"] + f["enemies"]}
+    # Reserve one action for high tide unless a hero may fall or we can
+    # finish a foe. The order preview and actual turn use the same rule.
+    reserve = (
+        f.get("omen") == "tide"
+        and f["round"] % 2
+        and not any(_danger(f, ally) >= ally["hp"] for ally in _alive(f["allies"]))
+    )
     for card in _hand(f, p):
         if not card["playable"]:
             continue
@@ -1041,6 +1144,12 @@ def _best_move(f, p, intent):
         power = card_info(cid, p)["power"]
         for key in card["targets"]:
             target = units[key]
+            if (
+                reserve
+                and card["cost"] == p["ap"] > 0
+                and card["hits"].get(key, 0) < target["hp"] + target["guard"]
+            ):
+                continue
             score = 0
             if CARDS[cid]["aim"] == "foe":
                 amount = card["hits"][key]
@@ -1051,7 +1160,15 @@ def _best_move(f, p, intent):
                     score += 3
                 if target["kind"] == "add" and not f["approach"]:
                     score += 8
-                if amount >= target["hp"] + target["guard"]:
+                guard = target["guard"]
+                if (
+                    f.get("omen") == "salt"
+                    and key == f["shell"]
+                    and (card["cost"] == 2 or cid == "break")
+                ):
+                    score += guard
+                    guard = 0
+                if amount >= target["hp"] + guard:
                     score += 18
                 if target["kind"] in ("bell", "add") and f["approach"] in (
                     "rescue",
@@ -1092,6 +1209,8 @@ def _best_move(f, p, intent):
                         score += 140
                 if card["id"] == "echo":
                     score += min(_danger(f, p), card["power"])
+            if f.get("omen") == "ash" and not p["played"] and card["type"] == "Guard":
+                score += CINDER_BURN
             if card["cost"] == 0:
                 score += 10
             if score > 0:
@@ -1162,6 +1281,16 @@ def _public(f, u):
             tags.append(f"{name} {u[key]}")
     if f.get("hard") and u["kind"] in ("quarry", "road", "add", "boss"):
         tags.append(f"Blood Debt +{f['debt']}" if f["debt"] else "Blood Debt")
+    if f.get("omen") == "salt" and u["id"] == f["shell"] and u["guard"]:
+        tags.append("Salt shell")
+    if f.get("omen") == "tide" and u["kind"] == "hero" and u["hp"]:
+        if f["round"] % 2:
+            if u["done"]:
+                tags.append("Swept" if u["swept"] else "Safe")
+            elif not u["ap"]:
+                tags.append("Swept")
+        elif u["swept"]:
+            tags.append("Swept")
     if u["link"]:
         tags.append("Linked")
     if u["kind"] == "ada":
@@ -1187,6 +1316,11 @@ def _public(f, u):
 def view(fight: State, hero_id: str) -> State:
     f = fight
     p = _player(f, hero_id)
+    pass_preview = (
+        "End turn with an action in reserve for high tide."
+        if f.get("omen") == "tide" and f["round"] % 2 and p["ap"]
+        else "End turn. No helpful play remains."
+    )
     orders = []
     for key, name, text in _orders(f):
         move = _best_move(f, p, key)
@@ -1195,7 +1329,7 @@ def view(fight: State, hero_id: str) -> State:
                 "id": key,
                 "name": name,
                 "text": text,
-                "preview": move.get("preview", "End turn. No helpful play remains."),
+                "preview": move.get("preview", pass_preview),
             }
         )
     out = {
@@ -1228,6 +1362,10 @@ def view(fight: State, hero_id: str) -> State:
     out["debt"] = f.get("debt", 0)
     if out["hard"]:
         out["hint"] = DEBT_RULES + " " + out["hint"]
+    out["omen"] = f.get("omen", "")
+    out["omenHint"] = _omen_hint(f, p)
+    if out["omen"]:
+        out["hint"] = OMENS[out["omen"]]["rule"] + " " + out["hint"]
     for src, dest in (
         ("pile", "draw"),
         ("discard", "discard"),

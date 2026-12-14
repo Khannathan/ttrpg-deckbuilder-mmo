@@ -1,3 +1,14 @@
+import {
+  scenery,
+  themePick,
+  planPanel,
+  atTable,
+  localProject,
+  townWorks,
+  notice,
+  confirmOre,
+  journalPanel,
+} from './living.js';
 import { esc as e, icon as i } from './common.js';
 import { gear, bindGear } from './gear.js';
 import { heroFace, setArtState, showOthers, setShowOthers } from './art.js';
@@ -134,6 +145,10 @@ async function send(action, next) {
       screen = next || 'table';
       chime([196, 293.66, 392, 493.88]);
     } else if (next) screen = next;
+    if (action.op === 'plan') {
+      draft.idea = '';
+      draft.writing = false;
+    }
     if (action.op === 'chat' && draft.chat === action.text) delete draft.chat;
     if (was && !state.battle) {
       screen = 'hunt';
@@ -150,7 +165,14 @@ async function send(action, next) {
       action.op === 'resolve'
     )
       window.scrollTo(0, 0);
-    if (r.feedback) toast(r.feedback);
+    else if (action.op === 'plan') {
+      $('.lv-current')?.scrollIntoView({ block: 'nearest' });
+      $('.story-panel .choices button')?.scrollIntoView({ block: 'nearest' });
+    } else if (action.op === 'story') {
+      $('.transcript')?.scrollIntoView({ block: 'nearest' });
+    }
+    if (r.feedback && action.op !== 'plan') toast(r.feedback);
+    else $('#toast').className = '';
     return true;
   } catch (err) {
     if (modal.open && modal.querySelector('.problem'))
@@ -185,6 +207,7 @@ async function saveArtwork(action) {
 }
 function navigate(name) {
   if (!titles[name]) return;
+  $('#toast').className = '';
   screen = name;
   localStorage.setItem('screen', screen);
   lobby = '';
@@ -199,8 +222,9 @@ function dialog(html) {
 function settings() {
   dialog(`<h2>Settings</h2>
  <details><summary>How to play</summary>
- <h3>The Table</h3><p>Explore with written choices or tell a local DM what you do. Use Test my plan for a chance to improve the next check. Only the choices you confirm can spend resources or change the world. After a failed check, the current lead shows a way back.</p>
- <h3>The Hunt</h3><p>Start at the quarry for an easy first fight. Check each enemy’s intent before spending actions. Select a card, then its target, or give an order for one turn. Tactics explains the rules in battle.</p>
+ <h3>The Table</h3><p>Start a risky check and choose Try my own plan. Write an idea, preview the odds, then choose cards or a tool. A miss gives you another way forward. Choose Test my plan for a chance at a second roll instead. You can also ask the local DM about a plan and choose Try this idea during a check.</p>
+ <h3>The Hunt</h3><p>Start at the quarry for an easy first fight. Check each enemy’s intent before spending actions. Select a card, then its target, or give an order for one turn. Select an optional omen or Blood Debt to take on a new risk for extra loot. In battle, open Tactics for the rules.</p>
+ <h3>People and public works</h3><p>In Journal, open People to see who remembers your plans and who owes you a favor. Open Public works to see what your group can repair. Three hunts or paid contracts restore a site. You can also deliver ore for one step. New incidents pay bonuses while active.</p>
  <h3>Build a deck</h3><p>Claim rewards with the star. Swap a reserve card into your twelve-card deck, improve a pattern or pick a relic in the Forge. Eight marks can buy any relic. Mining at the quarry and mine gives ore for crafting.</p>
  <h3>Play together</h3><p>Join a friend’s world with their code. Meet in one place and open Party to group up. Each hero gets their own hand and rewards. Your whole party votes before a shared fight or final decision.</p></details>
  <div class="setting"><span>Game sounds</span>${audioBtn()}</div>
@@ -225,13 +249,15 @@ function settings() {
 function onboarding() {
   const { host, model, me } = state,
     mode = lobby || (host ? 'create' : 'join');
-  return `<main class="welcome">
+  const picked = state.themes.find((t) => t.id === draft.theme) || state.themes[0];
+  const current = mode === 'join' ? null : picked;
+  return `<main class="welcome" style="--realm:url('${scenery(state, 'town', current?.id || 'salt')}')">
  <div class="sky"></div><div class="glow"></div>
  <div class="corner">${me ? '<button class="btn" data-lobby="">Return to game</button>' : ''}${audioBtn()}${settingsBtn()}</div>
  <section class="start">
- <div class="mast">${crest}<span>A tale of the returned</span></div>
- <h1>The Last Claim</h1>
- <p class="opening">The night shift walked home this morning. The undertaker recognized all eleven miners. She buried them last winter.</p>
+ <div class="mast">${crest}<span>${current && current.id !== 'salt' && mode === 'create' ? 'The Last Claim' : 'A tale of the returned'}</span></div>
+ <h1>${mode === 'create' ? e(current.title) : 'The Last Claim'}</h1>
+ <p class="opening">${mode === 'create' ? e(current.intro) : 'The night shift walked home this morning. The undertaker recognized all eleven miners. She buried them last winter.'}</p>
  <form id="hero" data-mode="${mode}">
  <div class="modes">${[
    ['create', 'New adventure'],
@@ -251,6 +277,7 @@ function onboarding() {
      : ''
  }
  ${mode === 'join' ? '<label>Invitation or recovery code<input name="code" required maxlength="64" placeholder="From the host" autocomplete="off" value="' + e(draft.code) + '"></label>' : ''}
+ ${themePick(state, picked, mode)}
  <label>Hero name<input autocomplete="off" name="name" ${mode === 'join' ? '' : 'required'} maxlength="24" placeholder="Enter a name" value="${e(draft.name)}"></label>
  <fieldset><legend>Choose your calling</legend><div class="callings">
  ${Object.entries(roles)
@@ -282,7 +309,7 @@ function profile() {
  <span title="Gold">${i('coin')} ${h.gold} gold</span><span title="Ore">${i('gem')} ${h.ore} ore</span><span title="Maker’s marks">${i('star')} ${h.marks} ${h.marks === 1 ? 'mark' : 'marks'}</span></section>`;
 }
 function travelList() {
-  return `<div class="travel">${['town', ...sites].map((s) => button({ op: 'travel', site: s }, `<img src="art/${s}.webp" alt="">${e(state.lore[s])}${s === state.me.location ? i('check') : i('chevron')}`, s === state.me.location ? 'selected' : '', s === state.me.location || !lead())).join('')}</div>`;
+  return `<div class="travel">${['town', ...sites].map((s) => button({ op: 'travel', site: s }, `<img src="${scenery(state, s)}" alt="">${e(state.lore[s])}${s === state.me.location ? i('check') : i('chevron')}`, s === state.me.location ? 'selected' : '', s === state.me.location || !lead())).join('')}</div>`;
 }
 function entries(items) {
   return items.map((m) => `<div class="entry"><b>${e(m.who)}</b><p>${e(m.text)}</p></div>`).join('');
@@ -292,20 +319,23 @@ function table() {
   const s = h.location;
   return `<div class="table-layout">
  <article class="story-panel">
- <div class="vista" style="--scene:url('art/${s}.webp')"><div>${eyebrow(e(l.title) + ' &nbsp; / &nbsp; ' + (state.outcome ? 'Aftermath' : 'Chapter I'))}<h1>${e(t.title)}</h1></div></div>
+ <div class="vista" style="--scene:url('${scenery(state, s)}')"><div>${eyebrow(e(l.title) + ' &nbsp; / &nbsp; ' + (state.outcome ? 'Aftermath' : 'Chapter I'))}<h1>${e(t.title)}</h1></div></div>
  <div class="prose">
  ${!h.log.length ? `<p class="lead">${e(l.intro)}</p>` : ''}
  <p class="scene">${e(t.scene)}</p>
  ${h.log.length ? `<div class="transcript">${entries(h.log.slice(-4))}</div>` : ''}
  ${t.check ? `<div class="challenge"><b>${e(t.check.title)}</b><p>${e(t.check.stake)}</p></div>` : ''}
+ ${planPanel(state, draft)}
  <div class="choices">${t.choices.map((c) => button({ op: 'story', choice: c.id }, `<span><strong>${e(c.label)}</strong><small>${c.suggested ? 'DM suggestion · ' : ''}${e(c.hint)}</small></span>${i('chevron', 18)}`)).join('')}</div>
  ${t.ready ? `<button class="btn primary wide" data-decision="resolve" ${!lead() || state.reserved ? 'disabled' : ''}>${i('flag')} ${state.reserved ? 'Lift occupied' : !lead() ? 'Party leader decides' : 'Decide the mine’s fate · ' + outcomeName[t.ready]}</button>` : ''}
- ${state.online && telling ? '<p class="offline" role="status">The DM is writing… Changing this scene will discard the reply.</p>' : state.online ? `<form class="say" id="say"><textarea aria-label="Speak to the DM" required name="say" rows="2" maxlength="1200" placeholder="Tell the DM what you do…">${e(draft.say)}</textarea><button class="btn primary" aria-label="Send to DM">${i('arrow')}</button></form>` : `<div class="offline">${i('book')}<span>Written scenes · Freeform narration is off.</span>${state.host ? '<button data-settings>Connect LM Studio</button>' : ''}</div>`}
+ ${state.online && telling ? '<p class="offline" role="status">The DM is writing… Changing this scene will discard the reply.</p>' : state.online ? `<form class="say" id="say"><textarea aria-label="Speak to the DM" required name="say" rows="2" maxlength="1200" placeholder="Tell the DM what you do…">${e(draft.say)}</textarea><button class="btn primary" aria-label="Send to DM">${i('arrow')}</button></form>` : `<div class="offline">${i('book')}<span>Written scenes · Local DM offline</span>${state.host ? '<button data-settings>Connect LM Studio</button>' : ''}</div>`}
  ${state.party.length ? '<small>Scene actions and replies appear in party chat. Your journal stays private.</small>' : ''}
  </div></article>
  <aside class="sidebar">
- <section>${eyebrow('Current lead')}<h3>${e(l.mine)}</h3><p>${e(t.goal)}</p>${t.contract ? '<p>' + e(t.contract) + '</p>' : ''}${tabBtn('journal', 'Open journal', 'quiet')}</section>
+ <section>${eyebrow('Current lead')}<h3>${e(t.check?.title || l.mine)}</h3><p>${e(t.goal)}</p>${t.contract ? '<p>' + e(t.contract) + '</p>' : ''}${tabBtn('journal', 'Open journal', 'quiet')}</section>
+ ${atTable(state)}
  <section>${eyebrow('Travel')} ${lead() ? travelList() : '<p>The party leader chooses your route.</p>'}${tabBtn('map', 'Region map', 'quiet')}</section>
+ ${townWorks(state)}
  ${s !== 'town' ? `<section>${eyebrow('At this site')}${tabBtn('hunt', 'Prepare to fight', 'wide')}${s !== 'road' ? tabBtn('forge', 'Mine & forge', 'wide') : ''}</section>` : ''}
  ${state.party.length ? `<section>${eyebrow('Party')} ${entries(state.chat.slice(-2))}${tabBtn('party', 'Table talk', 'quiet')}</section>` : ''}
  </aside></div>`;
@@ -314,7 +344,9 @@ const debtRule =
   'Foes have 25% more health and hit heroes 2 harder. Each strike that wounds a hero adds 2 damage next round, up to 8. Take no hits for one round to clear the debt. Burn is exempt.';
 function hunt() {
   const { lore: l, me: h, economy: ec, outcome: o } = state;
-  const hard = !!draft.hard;
+  const hard = !!draft.hard,
+    omen = !!draft.omen,
+    rule = state.omen;
   const mineFoe = { rescue: 'Debt collector', bounty: 'Salt revenant', expose: 'Strikebreaker' }[o] || l.boss;
   const tip = {
     quarry: 'Learn the work song. Return here for ore and shield relics.',
@@ -330,11 +362,17 @@ function hunt() {
   return `<div class="section-title"><div>${eyebrow('Choose a destination')}<h1>The Hunt</h1></div><span>${lead() ? 'Every clear earns a card choice and a maker’s mark.' : 'The leader proposes a hunt for the party.'}</span></div>
  ${
    lead()
-     ? `<div class="riskbar ${hard ? 'riskon' : ''}">
- <button class="btn" data-hard aria-pressed="${hard}">${i(hard ? 'check' : 'skull')} Blood Debt · ${hard ? 'On' : 'Off'}</button><span>${hard ? debtRule + ' Earn an extra mark.' : 'Optional hard mode · Take a risk for one extra mark per victory.'}</span></div>`
+     ? `<div class="lv-risks">
+        <div class="lv-switch">
+         <button class="btn" data-hard aria-pressed="${hard}">${i(hard ? 'check' : 'skull')} Blood Debt</button>
+         <button class="btn" data-omen aria-pressed="${omen}">${i(omen ? 'check' : 'spark')} ${e(rule.name)}</button>
+        </div>
+        <div>${hard ? e(debtRule) + ' Earn one extra mark per victory.' : omen ? `<b>${e(rule.bonus)} on victory.</b> ${e(rule.rule)} ${o ? '' : 'Unavailable at the lift until the chapter ends.'}` : 'Choose an optional challenge for your next hunt. Select it again to return to normal.'}</div>
+       </div>`
      : ''
  }
- ${h.push ? `<div class="banner">${e(l[h.push.site])}${h.push.hard ? ' · Blood Debt' : ''} · Double base resources. Your last victory is safe. ${button({ op: 'push' }, 'Risk the bonus · Tier ' + h.push.tier, '', !lead())}</div>` : ''}
+ ${h.push ? `<div class="banner">${e(l[h.push.site])}${h.push.hard ? ' · Blood Debt' : h.push.omen ? ' · ' + e(rule.name) : ''} · Double base resources. Your last victory is safe. ${button({ op: 'push' }, 'Risk the bonus · Tier ' + h.push.tier, '', !lead())}</div>` : ''}
+ ${notice(state)}
  <div class="sites">${sites
    .map((s, index) => {
      const d = ec.sites[s],
@@ -343,13 +381,14 @@ function hunt() {
        boss = s === 'mine' && !o,
        purse = ec.purses[t - 1];
      return `<article class="site">
-   <div class="vista" style="--scene:url('art/${s}.webp')"><div>${eyebrow(['Expedition', 'Ambush', 'Boss encounter'][index])}<h2>${e(l[s])}</h2></div></div>
+   <div class="vista" style="--scene:url('${scenery(state, s)}')"><div>${eyebrow(['Expedition', 'Ambush', 'Boss encounter'][index])}<h2>${e(l[s])}</h2></div></div>
    <div class="site-body">
    <div class="opponent"><img src="art/${[13, 14, o === 'bounty' ? 13 : o === 'rescue' ? 14 : 12][index]}.webp" alt=""><div><b>${e([l.quarry_foe, l.road_foe, mineFoe][index])}</b><small>${h.mastery[s]} ${h.mastery[s] === 1 ? 'clear' : 'clears'} · ${d.next ? 'Next tier in ' + (d.next - h.mastery[s]) : 'Mastered'}</small></div></div>
    <p>${e(tip[s])}</p>
    <div class="tier"><label>Difficulty <select data-tier="${s}" aria-label="${e(l[s])} difficulty">${Array.from({ length: limit }, (_, k) => `<option ${k + 1 === t ? 'selected' : ''} value="${k + 1}">Tier ${k + 1}</option>`).join('')}</select></label><span>${h.level < ec.level_cap ? purse.xp + ' XP · ' : ''}${purse.gold + (o === 'bounty' ? 7 : 0)} gold</span></div>
+   ${localProject(state, s)}
    <details><summary>Relic drops · ${purse.chance}%</summary>${d.relics.map((id) => `<p><b>${e(ec.relics[id].name)}</b> ${e(ec.relics[id].text)}</p>`).join('')}<p>Commission one for ${ec.commission} marks at the forge.</p></details>
-   ${boss ? `<button class="btn primary wide" data-decision="hunt" ${!lead() || state.reserved ? 'disabled' : ''}>${i('bell')}${state.reserved ? 'Lift occupied' : 'Approach the lift'}</button>` : button({ op: 'hunt', site: s, tier: t, hard }, i('sword') + (state.party.length ? 'Propose hunt' : 'Start hunt'), 'primary wide', !lead())}</div></article>`;
+   ${boss ? `<button class="btn primary wide" data-decision="hunt" ${!lead() || state.reserved ? 'disabled' : ''}>${i('bell')}${state.reserved ? 'Lift occupied' : omen ? 'Approach without omen' : 'Approach the lift'}</button>` : button({ op: 'hunt', site: s, tier: t, hard, omen }, i('sword') + (state.party.length ? 'Propose hunt' : 'Start hunt'), 'primary wide', !lead())}</div></article>`;
    })
    .join('')}</div>
  ${o && lead() ? `<div class="practice"><span>Revisit the original lift encounter without changing history or earning loot.</span><button class="btn" data-decision="practice">${i('sword')} Practice at ${e(l.mine)}</button></div>` : ''}`;
@@ -397,12 +436,12 @@ function decision(op) {
 }
 function journal() {
   const { lore: l, story: t, me: h } = state;
-  return `<div class="section-title"><div>${eyebrow(e(l.title))}<h1>Journal</h1></div>${tabBtn('table', 'Return to the Table')}</div>
- <div class="two"><div class="panel"><h2>Field notes</h2>
+  const log = `<div class="two"><div class="panel"><h2>Field notes</h2>
  <p class="lead">${e(t.goal)}</p>${t.facts.map((f) => `<div class="fact">${i('spark', 16)}<span>${e(f)}</span></div>`).join('')}
  <h3>World chronicle</h3><p>${e(l.premise)}</p>${state.news.map((note) => '<div class="fact">' + i('flag') + '<span>' + e(note) + '</span></div>').join('')}
  <h3>Codex</h3>${[[l.nell, 'Daughter of ' + l.ada + '. The work song is a family signal.'], [l.ada, 'A miner seen after the burial of the night shift.'], [l.boss, 'Foreman at ' + l.mine + '.'], [l.company, 'The employer paying for the returned.'], ...['town', ...sites].filter((s) => s === 'town' || s === h.location || h.seen?.includes(s)).map((s) => [l[s], { town: 'Home of the weighhouse and the undertaker.', road: 'A guarded route used to transport the company’s accounts.', quarry: 'Ore seams and the voices of a lost shift.', mine: 'The bell above the cage lift calls the dead back to work.' }[s]])].map(([name, bio]) => `<details><summary>${e(name)}</summary><p>${e(bio)}</p></details>`).join('')}</div>
  <div class="panel"><h2>Recent entries</h2><p>Newest first · Private to ${e(h.name)}</p>${entries(h.log.slice().reverse()) || '<p>Your first action will appear here.</p>'}</div></div>`;
+  return `<div class="section-title"><div>${eyebrow(e(l.title))}<h1>Journal</h1></div>${tabBtn('table', 'Return to the Table')}</div>${journalPanel(state, draft.notes || 'log', draft.person, log)}`;
 }
 function party() {
   const { host, invite, me: h, lore: l, others, party: p, invited, chat } = state;
@@ -430,6 +469,7 @@ function vote() {
   const v = state.vote,
     p = v.plan;
   return `<section class="banner"><div><b>${v.yes.length} of ${state.party.length} ready · ${e(state.lore[p.site])} · ${p.op === 'resolve' ? 'Table resolution' : 'Tier ' + p.tier}</b>
+ ${p.omen ? `<p>${e(state.omen.name)} · ${e(state.omen.rule)} ${e(state.omen.bonus)} on victory.</p>` : ''}
  ${p.hard ? `<p>Blood Debt · ${debtRule} ${p.op === 'practice' ? '' : 'Win one extra mark.'}</p>` : ''}
  ${p.op === 'practice' ? `<p>Practice · ${outcomeName[p.approach]} · No loot or lasting changes.</p>` : p.approach ? `<p>Permanent world decision · ${outcomeName[p.approach]} · ${e({ rescue: 'Save ' + state.lore.ada, bounty: state.lore.ada + ' dies', expose: 'Expose ' + state.lore.boss }[p.approach])}</p>` : ''}
  </div>${!v.yes.includes(state.me.id) ? button({ op: 'vote', id: v.id, yes: true }, 'Confirm', 'primary') : ''}${button({ op: 'vote', id: v.id, yes: false }, 'Cancel')}</section>`;
@@ -437,14 +477,15 @@ function vote() {
 function result() {
   const h = state.me,
     r = h.result;
-  return `<section class="panel results"><div class="vista" style="--scene:url('art/${r.site}.webp')"><div>${eyebrow(e(state.lore[r.site]) + ' · Tier ' + r.tier)}<h1>${r.practice ? (r.won ? 'Practice victory' : 'Practice ended') : r.won ? (r.change ? 'Chapter complete' : 'Victory') : 'Retreat'}</h1></div></div>
+  return `<section class="panel results"><div class="vista" style="--scene:url('${scenery(state, r.site)}')"><div>${eyebrow(e(state.lore[r.site]) + ' · Tier ' + r.tier)}<h1>${r.practice ? (r.won ? 'Practice victory' : 'Practice ended') : r.won ? (r.change ? 'Chapter complete' : 'Victory') : 'Retreat'}</h1></div></div>
  <div class="prose">${r.change ? '<p class="lead">' + e(r.change) + '</p>' : ''}<p>${e(r.text)}</p>
+ ${r.progress ? `<p class="lv-progress">${i('pick', 17)} ${e(r.progress)}</p>` : ''}
  ${playedCards(r.plays || [])}
  ${r.last.length ? `<details><summary>Final actions</summary>${r.last.map((text) => '<p>' + e(text) + '</p>').join('')}</details>` : ''}
  <div class="line">${!r.practice && h.offers.length ? button({ op: 'dismiss' }, 'Choose a card', 'primary').replace('data-action', 'data-next="rewards" data-action') : ''}
  ${button({ op: 'dismiss', bank: !r.practice }, r.won && !r.practice ? 'Bank & return' : 'Return to hunts', '').replace('data-action', 'data-next="hunt" data-action')}
  ${button({ op: 'dismiss' }, 'Back to the Table', 'quiet').replace('data-action', 'data-next="table" data-action')}</div>
- ${!r.practice && h.push && lead() ? `<div class="banner"><span>Try tier ${h.push.tier}${h.push.hard ? ' with Blood Debt' : ''} for double base resources. Previous loot is safe.</span>${button({ op: 'push' }, 'Risk the bonus')}</div>` : ''}
+ ${!r.practice && h.push && lead() ? `<div class="banner"><span>Try tier ${h.push.tier}${h.push.hard ? ' with Blood Debt' : h.push.omen ? ' with ' + e(state.omen.name) : ''} for double base resources. Previous loot is safe.</span>${button({ op: 'push' }, 'Risk the bonus')}</div>` : ''}
  </div></section>`;
 }
 function squadTalk() {
@@ -478,7 +519,7 @@ function render() {
     if (['deck', 'forge', 'rewards'].includes(screen)) bindGear(state, send, screen);
     if (screen === 'map') bindAtlas(state, send);
   }
-  if (focus && ['say', 'chat'].includes(focus)) {
+  if (focus && ['say', 'chat', 'idea'].includes(focus)) {
     const el = $('[name="' + focus + '"]');
     if (el) {
       el.focus({ preventScroll: true });
@@ -489,9 +530,15 @@ function render() {
 }
 document.addEventListener('input', (ev) => {
   const k = ev.target.name;
-  if (['name', 'role', 'code', 'say', 'chat', 'prompt'].includes(k)) draft[k] = ev.target.value;
+  if (['name', 'role', 'code', 'say', 'chat', 'prompt', 'idea'].includes(k)) draft[k] = ev.target.value;
 });
 document.addEventListener('change', (ev) => {
+  if (ev.target.name === 'theme') {
+    draft.theme = ev.target.value;
+    render();
+    $('#realm')?.focus({ preventScroll: true });
+    return;
+  }
   if (ev.target.hasAttribute('data-visibility')) {
     setShowOthers(ev.target.checked);
     render();
@@ -507,6 +554,7 @@ document.addEventListener('submit', (ev) => {
     data = Object.fromEntries(new FormData(f));
   if (f.id === 'hero') send({ ...data, op: f.dataset.mode }, ev.submitter?.value || 'table');
   if (f.id === 'models') send({ ...data, op: 'model' });
+  if (f.id === 'plan') send({ op: 'plan', text: data.idea });
   if (f.id === 'say') speak(data.say);
   if (f.id === 'chat') send({ op: 'chat', text: data.chat });
 });
@@ -514,7 +562,20 @@ document.addEventListener('click', async (ev) => {
   const b = ev.target.closest('button');
   if (!b || b.disabled) return;
   const d = b.dataset;
-  if ('studio' in d) {
+  if ('writePlan' in d) {
+    draft.writing = !draft.writing;
+    render();
+    if (draft.writing) $('#plan-text')?.focus();
+    else $('[data-write-plan]')?.focus({ preventScroll: true });
+  } else if (d.notes) {
+    draft.notes = d.notes;
+    draft.person = d.person;
+    if (screen === 'journal') render();
+    else navigate('journal');
+  } else if (d.contribute) {
+    const html = confirmOre(state, d.contribute);
+    if (html) dialog(html);
+  } else if ('studio' in d) {
     if (!state.me || state.battle) return;
     if (modal.open) modal.close();
     revision++;
@@ -538,7 +599,13 @@ document.addEventListener('click', async (ev) => {
     if (state.me.result && !state.battle) await send({ op: 'dismiss' }, d.tab);
     else navigate(d.tab);
   } else if (d.decision) decision(d.decision);
-  else if ('hard' in d) {
+  else if ('omen' in d) {
+    draft.omen = !draft.omen;
+    draft.hard = false;
+    render();
+    $('[data-omen]')?.focus({ preventScroll: true });
+  } else if ('hard' in d) {
+    draft.omen = false;
     draft.hard = !draft.hard;
     render();
     $('[data-hard]')?.focus({ preventScroll: true });

@@ -1,3 +1,4 @@
+import { scenery } from './living.js';
 // Combat presentation only. The host supplies legal targets, card text and enemy plans.
 import { esc, icon } from './common.js';
 import { heroAlias, heroArt, heroFace } from './art.js';
@@ -277,7 +278,7 @@ export function battle(state) {
   ).join('');
   const html = `
     <section class="bt" aria-label="Card battle">
-      <div class="bt-field" style="--scenery:url('art/${site}.webp')">
+      <div class="bt-field" style="--scenery:url('${scenery(state, site)}')">
         <div class="bt-header">
           <div class="bt-round">
             <span>Round</span><b>${b.round}</b>
@@ -292,6 +293,7 @@ export function battle(state) {
             ${canRetreat ? `<button data-b-command="retreat" title="Retreat">${icon('flag', 16)}<span>Retreat</span></button>` : ''}
           </div>
         </div>
+        ${b.omen ? `<div class="lv-warning">${icon('spark', 15)} <b>${esc(state.omen.name)}</b> ${esc(b.omenHint)}</div>` : ''}
         <div class="bt-foes">${b.enemies.map((u) => fighter(b, u, false)).join('')}</div>
         <div class="bt-lane">
           ${

@@ -7,7 +7,7 @@ import math
 import secrets
 import time
 
-from . import combat, economy, story
+from . import combat, economy, projects, story, witnesses, worlds
 
 SITES = ("quarry", "road", "mine")
 PATHS = ("rescue", "bounty", "expose")
@@ -74,6 +74,7 @@ def token(w, h):
         w["id"],
         h["id"],
         w["outcome"],
+        w.get("projects", {}).get("revision", 0),
         h.get("version", 0),
         h.get("party"),
         h.get("fight"),
@@ -93,7 +94,9 @@ def ask(db, pid, host, action):
         require(host, "Only the host can create worlds.")
         return {
             "previous": [db.get("active", {}).get(pid), db.get("model")],
-            "lore": story.new_lore(field(action, "prompt", 1200), model),
+            "lore": story.new_lore(
+                field(action, "prompt", 1200), model, theme=worlds.choose(action)
+            ),
         }
     require(op == "say", "Invalid request.")
     w, h = current(db, pid)
@@ -175,14 +178,16 @@ def change_world(db, pid, host, a, reply):
         w["invite"] = code()
     else:
         require(host, "Ask the host for a code to join a world.")
+        theme = worlds.choose(a)
         if op == "generate":
             require(reply and "lore" in reply, "World generation is incomplete.")
             lore = reply["lore"]
         else:
-            lore = copy.deepcopy(story.DEFAULT_LORE)
+            lore = copy.deepcopy(worlds.SETTINGS[theme])
         w = {
             "id": uid(),
             "name": lore["title"],
+            "theme": theme,
             "lore": lore,
             "invite": code(),
             "news": [],
@@ -307,6 +312,9 @@ def finish(w, fid, retreat=False):
     change = (
         settle(w, team, f["approach"]) if won and f["approach"] and not practice else ""
     )
+    # One shared advance per victory regardless of party size. Each seat still
+    # receives its personal payout. Practice never touches the world or rewards.
+    progress = projects.complete(w, team, f["site"]) if won and not practice else ""
     for h in team:
         h.pop("fight", None)
         site = f["site"]
@@ -318,15 +326,22 @@ def finish(w, fid, retreat=False):
             detail = award(
                 w, h, site, f["tier"], f.get("bonus", False), f.get("hard", False)
             )
+            if f.get("omen"):
+                extra = worlds.pay_omen(h, f["omen"])
+                detail += " · " + extra
+                log(h, extra)
             if not f.get("bonus") and f["tier"] < 10 and not f["approach"]:
                 h["push"] = {
                     "site": site,
                     "tier": f["tier"] + 1,
                     "hard": f.get("hard", False),
+                    "omen": bool(f.get("omen")),
                 }
         else:
             detail = "Your previous rewards are safe. Adjust your deck or try another tactic."
             log(h, "Withdrew from " + w["lore"][site] + ".")
+        if progress:
+            log(h, progress)
         h["result"] = {
             "practice": practice,
             "won": won,
@@ -334,6 +349,7 @@ def finish(w, fid, retreat=False):
             "tier": f["tier"],
             "text": detail,
             "change": change,
+            "progress": progress,
             "last": list(f.get("log", []))[-4:],
             "plays": f.get("plays", []),
         }
@@ -369,8 +385,12 @@ def request_run(w, h, a):
     )
     hard = a.get("hard", False)
     require(type(hard) is bool, "Select a valid hunt difficulty.")
+    omen = a.get("omen", False)
+    require(type(omen) is bool, "Choose a valid omen.")
+    require(not (omen and hard), "Choose one challenge at a time.")
     path = a.get("approach", "")
     if a["op"] == "practice":
+        require(not omen, "Omens are unavailable in practice.")
         require(
             site == "mine" and w["outcome"] and path in PATHS,
             "Complete the mine first to unlock practice.",
@@ -383,6 +403,7 @@ def request_run(w, h, a):
             "hard": hard,
         }
     if site == "mine" and not w["outcome"]:
+        require(not omen, "Settle the lift before challenging an omen there.")
         require(not claim(w), "Another party is deciding the fate of the lift.")
         require(path in PATHS, "Decide how to face the foreman.")
         if path == "expose":
@@ -392,7 +413,16 @@ def request_run(w, h, a):
             )
     else:
         require(path == "", "The fate of the mine is settled.")
-    return {"op": "hunt", "site": site, "tier": tier, "approach": path, "hard": hard}
+    proposal = {
+        "op": "hunt",
+        "site": site,
+        "tier": tier,
+        "approach": path,
+        "hard": hard,
+    }
+    if omen:
+        proposal["omen"] = True
+    return proposal
 
 
 def run(w, h, proposal):
@@ -408,6 +438,7 @@ def run(w, h, proposal):
             m.pop("push", None)
     if proposal["op"] == "resolve":
         change = settle(w, team, proposal["approach"])
+        progress = projects.complete(w, team, "mine")
         for m in team:
             m["result"] = {
                 "won": True,
@@ -416,7 +447,10 @@ def run(w, h, proposal):
                 "text": award(w, m, "mine", 1),
                 "change": change,
                 "last": [],
+                "progress": progress,
             }
+            if progress:
+                log(m, progress)
         return "Chapter complete."
     if proposal["op"] != "practice":
         travel(w, team, site)
@@ -429,6 +463,7 @@ def run(w, h, proposal):
         w["outcome"],
         secrets.randbits(52),
         hard=proposal.get("hard", False),
+        omen=w.get("theme", "salt") if proposal.get("omen") else "",
     )
     fid = uid()
     w["fights"][fid] = f
@@ -547,12 +582,21 @@ def apply(db, pid, host, action, reply=None):
     if op == "manage":
         h["version"] = h.get("version", 0) + 1
         return economy.manage(h, a, w["outcome"])
-    if op in ("story", "say"):
+    if op in ("visit", "contribute"):
+        if op == "visit":
+            message = witnesses.visit(w, h, field(a, "contact", 40))
+        else:
+            message = projects.contribute(w, h, a)
+        h["version"] = h.get("version", 0) + 1
+        return message
+    if op in ("story", "say", "plan"):
         if op == "say":
             require(
                 reply and reply.get("token") == token(w, h),
                 "Your scene changed while the DM was writing. Please try again.",
             )
+        elif op == "plan":
+            field(a, "text", 1200)
         else:
             field(a, "choice", 150)
         previous = h["log"][-1] if h["log"] else None
@@ -638,6 +682,7 @@ def view(db, pid, host):
         roster.append({**public(w["heroes"][hid]), "world": w["name"]})
     data = {
         "host": host,
+        "themes": [worlds.preview(k) for k in worlds.SETTINGS] if host else [],
         "model": db.get("model", "") if host else "",
         "online": bool(db.get("model")),
         "roster": roster,
@@ -672,6 +717,9 @@ def view(db, pid, host):
         chat=p.get("chat", []) if p else [],
         invited=public(invitation) if invitation else None,
         story=story.view(w, h),
+        projects=projects.view(w, h),
+        witnesses=witnesses.view(w, h),
+        omen=worlds.preview(w.get("theme", "salt"))["omen"],
         economy=economy.view(h),
         reserved=bool(claim(w) and not f),
         ledger=any(m["flags"].get("ledger") for m in here),

@@ -1,5 +1,7 @@
 # A guide to Greyhaven
 
+The [living world guide](LIVING-WORLD.md) covers the two alternate settings, improvised tactics, witnesses, favors, omens and public works. The names in this walkthrough refer to the original adventure.
+
 ## Your first decision
 
 Both doors on the opening screen lead to the same hero. A friend who hunts all night can group with a friend who only plays at the Table. Each person controls their own hand. The world remembers one outcome for the mine, and each character has their own promises to keep.

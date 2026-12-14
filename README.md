@@ -4,7 +4,17 @@
 
 This is a first playable chapter for one to four people. A single character can spend the night talking to a local Dungeon Master, playing cards, or moving between the two. The company wants a bounty collected. A girl with a tin whistle wants her mother back.
 
-**Version 0.2.0** · [Download the latest ZIP](https://github.com/Khannathan/ttrpg-deckbuilder-mmo/archive/refs/heads/main.zip) · [Share character and card artwork](docs/ARTWORK.md) · [Original playable version](https://github.com/Khannathan/ttrpg-deckbuilder-mmo/tree/20e6fa74ec8feca3cb47d29e04894c7fd10c7d89)
+**Version 0.3.0** · [Download the latest ZIP](https://github.com/Khannathan/ttrpg-deckbuilder-mmo/archive/refs/heads/main.zip) · [Share character and card artwork](docs/ARTWORK.md) · [Original playable version](https://github.com/Khannathan/ttrpg-deckbuilder-mmo/tree/20e6fa74ec8feca3cb47d29e04894c7fd10c7d89)
+
+## New in 0.3 · A world that remembers
+
+In **The Cinder Tithe**, the ashes of the city furnace have learned to beg. In **Low Water**, people can see the lamps of a working mine below the bay. Pick either from **New adventure** or return to Greyhaven. All three work offline.
+
+- On **The Table**, start a check and choose **Try my own plan**. Combine cards, call in a favor or risk a setback. Open **Journal → People** to see who witnessed your attempt and what they believe.
+- In **The Hunt**, opt into a regional omen. Break a salt shell, open with Guard against a cinder storm or save an action for high tide.
+- In **Journal → Public works**, see what your friends repaired while you were away. A contract at the Table can finish the work a friend started on a hunt.
+
+[Try a short playthrough and learn the new rules](docs/LIVING-WORLD.md) · [Development roadmap](docs/ROADMAP.md)
 
 ## Launch on Windows
 
@@ -15,11 +25,13 @@ This is a first playable chapter for one to four people. A single character can 
 
 For Linux or macOS, run `python3 server.py` in this folder. The web page needs the game server. Opening the HTML file by itself will not start the game.
 
-## Upgrading from The Last Claim 0.1.0
+## Upgrading from The Last Claim 0.1 or 0.2
 
 1. Stop the old server with **Ctrl+C**. Keep that installation as a backup.
 2. Extract the new ZIP into a **fresh folder**. Before launching, copy the entire **data** folder from the old game into the new folder beside **start.bat**. If you set `LASTCLAIM_DATA`, back up that folder and continue using the same location.
 3. Run **start.bat** or **host.bat** from the new folder. Return with the same browser profile, address and port. Friends can refresh their existing tabs. If you see the new-hero screen unexpectedly, check the data path and [recover your seat](docs/HOSTING.md#reconnect-a-lost-browser-profile) before creating a new hero.
+
+Existing campaigns, including previously generated worlds, use The Salt Wake. Your heroes, artwork, previous choices and unfinished battles carry over. The game uses existing milestones for trust. Project progress and witness records of new plans start with this update. To try a different setting, choose **Settings → New adventure**. Switch back through **Settings → Campaigns**.
 
 Only the host needs to install updates. The game lives in [this public repository](https://github.com/Khannathan/ttrpg-deckbuilder-mmo). You can skip Git, GitHub CLI and the old publishing script. Keep saves and personal artwork private.
 
@@ -40,7 +52,7 @@ I recommend a **Warden**. Give Nell your word, then open **The Hunt**. Clear the
 
 ## What this build covers
 
-Version 0.2.0 contains one region, four destinations, three callings, 28 card designs across those callings, six relics, a companion and ten tiers at each hunt site. It supports three permanent endings with different rematches and follow-up work. Additional worlds use the same map layout, artwork, progression and underlying mystery. The local DM improvises within that framework. The game owns dice, stats, checks, costs, combat and loot. There is no option to delegate those numbers to the model.
+Version 0.3.0 offers three starting adventures with one region each, four destinations, three callings, 28 card designs across those callings, six relics, a companion and ten tiers at each hunt site. It supports three permanent endings with different rematches and follow-up work. Additional worlds share the map layout, progression and underlying mystery. Each uses the art and incidents of its chosen theme. The local DM improvises within that framework. The game owns dice, stats, checks, costs, combat and loot. There is no option to delegate those numbers to the model.
 
 This is a private, host-run game. There is no public matchmaking, persistent online service, full MMO economy or migration of saves from ttrpg-llm-dm. The host PC must be running for friends to play. Difficulty, reward pacing and DM quality need human playtesting.
 
@@ -54,6 +66,7 @@ From the project directory run the following commands with your Python interpret
 python -m unittest discover -v
 python -m tests.test_combat --balance
 python -m tests.test_combat --balance-hard
+python -m tests.test_omens --balance
 ```
 
-The test suite uses temporary saves and a scripted model. Each balance command runs 1,380 encounters with fixed seeds and the Press on order. The samples mix different levels, parties, objectives and equipment. These results help compare rules and do not predict a person's win rate.
+The test suite uses temporary saves and a scripted model. Each test_combat balance command runs 1,380 encounters with fixed seeds and the Press on order. The samples mix different levels, parties, objectives and equipment. The omen comparison runs 3,600 fights across the normal rules and the three omens. These results help compare rules and do not predict a person's win rate.
